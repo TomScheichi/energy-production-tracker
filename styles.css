@@ -278,6 +278,21 @@ main {
   letter-spacing: -0.01em;
 }
 
+/* card header row: title on the left, an inline control (e.g. chart "Show")
+   on the right, sitting right next to the chart it affects */
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.card-head h2 {
+  margin: 0;
+}
+
 /* ---- form controls ------------------------------------------------------- */
 
 label {
@@ -952,6 +967,12 @@ select {
   font-weight: 600;
 }
 
+/* a switch that can't be used yet (e.g. before any data is entered) */
+.switch-row.disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 /* ---- solar split bar ----------------------------------------------------- */
 
 .split-bar {
@@ -1046,6 +1067,41 @@ select {
 .price-table input {
   min-width: 110px;
 }
+
+/* EV charging table: 7 columns, so use tighter cells and number inputs that
+   fill their column. Lets the whole table fit inside the card frame instead
+   of overflowing like a wide price table. */
+.car-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.car-table th,
+.car-table td {
+  padding: 8px 6px;
+  vertical-align: middle;
+}
+
+.car-table input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: right;
+}
+
+.car-table .dp-trigger {
+  min-width: 0;
+  padding: 10px 8px;
+}
+
+/* column widths: two date fields wider, four numbers even, delete narrow */
+.car-table th:nth-child(1),
+.car-table th:nth-child(2) { width: 17%; }
+.car-table th:nth-child(3),
+.car-table th:nth-child(4),
+.car-table th:nth-child(5),
+.car-table th:nth-child(6) { width: 15%; }
+.car-table th:nth-child(7) { width: 4%; }
 
 /* single-field month picker */
 .dp-trigger,
@@ -1313,5 +1369,9 @@ select {
 @media (max-width: 560px) {
   .grid-2 {
     grid-template-columns: 1fr;
+  }
+  /* below this width let the wide EV table scroll instead of squashing */
+  .car-table {
+    min-width: 560px;
   }
 }

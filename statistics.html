@@ -28,14 +28,6 @@
           <label for="yearSelect" data-i18n="common.year">Year</label>
           <select id="yearSelect"></select>
         </div>
-        <span id="chartToggle" class="field-inline">
-          <label for="metricSelect" data-i18n="common.show">Show</label>
-          <select id="metricSelect">
-            <option value="energy" data-i18n="stats.viewEnergy">Energy</option>
-            <option value="cost" data-i18n="stats.viewCost">Costs</option>
-            <option value="autarky" data-i18n="stats.viewAutarky">Self-sufficiency</option>
-          </select>
-        </span>
       </div>
 
       <div class="kpi-groups">
@@ -94,7 +86,17 @@
       </div>
 
       <div class="card">
-        <h2 id="chartTitle">Monthly cost</h2>
+        <div class="card-head">
+          <h2 id="chartTitle">Monthly cost</h2>
+          <span id="chartToggle" class="field-inline">
+            <label for="metricSelect" data-i18n="common.show">Show</label>
+            <select id="metricSelect">
+              <option value="energy" data-i18n="stats.viewEnergy">Energy</option>
+              <option value="cost" data-i18n="stats.viewCost">Costs</option>
+              <option value="autarky" data-i18n="stats.viewAutarky">Self-sufficiency</option>
+            </select>
+          </span>
+        </div>
         <div class="chart" id="chart"></div>
       </div>
 
@@ -116,6 +118,11 @@
       <div class="card" id="amortCard">
         <h2 data-i18n="amort.h2">PV &amp; battery amortization</h2>
         <div id="amortContent"></div>
+      </div>
+
+      <div class="card" id="evCard">
+        <h2 data-i18n="ev.h2">Electric car</h2>
+        <div id="evContent"></div>
       </div>
     </main>
 
@@ -309,10 +316,16 @@
             pv: EC.formatMoney(a.pvCost),
             bat: EC.formatMoney(a.batteryCost),
           });
-          const benefitSub = EC.t("amort.benefitSub", {
-            sav: EC.formatMoney(a.avgAnnualSavings),
-            feed: EC.formatMoney(a.avgAnnualFeed),
-          });
+          const benefitSub = a.evIncluded
+            ? EC.t("amort.benefitSubEv", {
+                sav: EC.formatMoney(a.avgAnnualSavings),
+                feed: EC.formatMoney(a.avgAnnualFeed),
+                ev: EC.formatMoney(a.avgAnnualEv),
+              })
+            : EC.t("amort.benefitSub", {
+                sav: EC.formatMoney(a.avgAnnualSavings),
+                feed: EC.formatMoney(a.avgAnnualFeed),
+              });
           const timeVal = a.amortYears != null ? formatYears(a.amortYears) : "—";
           const paybackVal = a.paybackYear != null ? String(Math.ceil(a.paybackYear)) : "—";
           const paidSub = EC.t("amort.remainingSub", { remaining: EC.formatMoney(a.remaining) });
@@ -337,6 +350,55 @@
             "</div>" +
             '<p class="muted" style="font-size:12px;margin:12px 0 0">' +
             EC.escapeHtml(EC.t("amort.estimate")) +
+            "</p>";
+        }
+
+        const evContent = document.getElementById("evContent");
+
+        const evCard = document.getElementById("evCard");
+
+        function renderEv(year) {
+          // no EV data anywhere -> hide the whole card (don't clutter the page)
+          if (!EC.evStats("all").hasData) {
+            evCard.style.display = "none";
+            return;
+          }
+          evCard.style.display = "";
+          const ev = EC.evStats(year);
+          if (!ev.hasData) {
+            // EV data exists, just not for the selected year
+            evContent.innerHTML =
+              '<div class="empty-state" style="padding:20px">' +
+              EC.t("ev.emptyYear", { year: year }) +
+              "</div>";
+            return;
+          }
+
+          const homePct = ev.homeRatio != null ? ev.homeRatio * 100 : 0;
+          const outPct = ev.outsideRatio != null ? ev.outsideRatio * 100 : 0;
+          const outSub =
+            ev.outsideRatio != null ? EC.t("ev.outsideShare", { pct: pct(ev.outsideRatio) }) : "";
+          const homeSub =
+            ev.homeRatio != null ? EC.t("ev.homeShare", { pct: pct(ev.homeRatio) }) : "";
+
+          evContent.innerHTML =
+            '<div class="stat-grid cols-3">' +
+            stat(EC.t("ev.distance"), EC.formatNumber(ev.km) + " km", EC.formatKwh(ev.energy), "accent") +
+            stat(EC.t("ev.costOutside"), EC.formatMoney(ev.costOutside), outSub, "orange") +
+            stat(EC.t("ev.savedHome"), EC.formatMoney(ev.savedHome), homeSub, "green") +
+            "</div>" +
+            '<div class="split-bar">' +
+            '<div class="split self" style="width:' + homePct + '%">' +
+              (homePct >= 12 ? EC.t("ev.splitHome") + " " + pct(ev.homeRatio) : "") + "</div>" +
+            '<div class="split netz" style="width:' + outPct + '%">' +
+              (outPct >= 12 ? EC.t("ev.splitOutside") + " " + pct(ev.outsideRatio) : "") + "</div>" +
+            "</div>" +
+            '<div class="split-legend">' +
+            '<span><i class="dot self"></i>' + EC.t("ev.splitHome") + "</span>" +
+            '<span><i class="dot netz"></i>' + EC.t("ev.splitOutside") + "</span>" +
+            "</div>" +
+            '<p class="muted" style="font-size:12px;margin:14px 0 0">' +
+            EC.escapeHtml(EC.t("ev.note")) +
             "</p>";
         }
 
@@ -419,6 +481,7 @@
           renderFeed(stats.solar);
           renderConsumption(stats);
           renderAmort();
+          renderEv(isAll ? "all" : Number(sel));
 
           // ---- chart: grouped bars, per-year for "All", per-month otherwise ----
           // Two views: "energy" (kWh: consumption / production / feed-in) and

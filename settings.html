@@ -106,6 +106,48 @@
       </div>
 
       <div class="card">
+        <h2 data-i18n="settings.carParams">Electric car parameters</h2>
+        <p class="muted" style="margin-top:0" data-i18n="settings.carParamsDesc">
+          Charging intervals for your electric car.
+        </p>
+        <p class="muted" id="carPriceHint" style="margin-top:0; font-size:13px"></p>
+
+        <div style="overflow-x:auto">
+          <table class="price-table car-table">
+            <thead>
+              <tr>
+                <th data-i18n="settings.validFrom">Valid from</th>
+                <th data-i18n="settings.validTo">Valid to</th>
+                <th data-i18n="settings.carKm">Kilometers driven</th>
+                <th data-i18n="settings.carConsumption">Consumption (kWh/100km)</th>
+                <th id="carPriceHeader">Charging price</th>
+                <th data-i18n="settings.carSolarPct">Own solar used %</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="carBody"></tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:16px">
+          <button class="btn ghost" id="addCarBtn" data-i18n="settings.addCarInterval">+ Add interval</button>
+        </div>
+
+        <div id="carValidation" style="margin-top:18px"></div>
+
+        <label class="switch-row" style="margin-top:18px">
+          <span class="switch">
+            <input type="checkbox" id="evAmortSwitch" />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </span>
+          <span class="switch-label" data-i18n="settings.evAmortLabel">Include electric car in amortization</span>
+        </label>
+        <p class="muted" style="margin-top:12px; font-size:13px" data-i18n="settings.evAmortHint">
+          On: home-charging savings count toward the PV &amp; battery amortization.
+        </p>
+      </div>
+
+      <div class="card">
         <h2 data-i18n="settings.investment">PV &amp; battery investment</h2>
         <p class="muted" style="margin-top:0" data-i18n="settings.investmentDesc">
           One-off costs and purchase year, used for the amortization statistic.
@@ -172,11 +214,14 @@
         const validation = document.getElementById("validation");
         const feedBody = document.getElementById("feedBody");
         const feedValidation = document.getElementById("feedValidation");
+        const carBody = document.getElementById("carBody");
+        const carValidation = document.getElementById("carValidation");
         const currency = document.getElementById("currency");
         const pvCost = document.getElementById("pvCost");
         const batteryCost = document.getElementById("batteryCost");
         const purchaseYear = document.getElementById("purchaseYear");
         const solarModeSwitch = document.getElementById("solarModeSwitch");
+        const evAmortSwitch = document.getElementById("evAmortSwitch");
         const themeSelect = document.getElementById("themeSelect");
         const langSelect = document.getElementById("langSelect");
         const toast = document.getElementById("toast");
@@ -185,6 +230,8 @@
         let periods = [];
         // feed-in (selling) price periods — auto-saved on every edit
         let feedPeriods = [];
+        // electric-car charging intervals — auto-saved on every edit
+        let carPeriods = [];
 
         let toastTimer = null;
         function showToast(msg) {
@@ -261,7 +308,8 @@
           closePop();
           const tr = trigger.closest("tr");
           const inFeed = !!trigger.closest("#feedBody");
-          const arr = inFeed ? feedPeriods : periods;
+          const inCar = !!trigger.closest("#carBody");
+          const arr = inCar ? carPeriods : inFeed ? feedPeriods : periods;
           const period = arr.find((p) => p.id === tr.dataset.id);
           if (!period) return;
           const field = trigger.dataset.field;
@@ -269,8 +317,8 @@
             trigger,
             period,
             field,
-            persist: inFeed ? persistFeed : persistPrices,
-            validate: inFeed ? renderFeedValidation : renderValidation,
+            persist: inCar ? persistCar : inFeed ? persistFeed : persistPrices,
+            validate: inCar ? renderCarValidation : inFeed ? renderFeedValidation : renderValidation,
           };
           const cur = period[field];
           dpViewYear = cur ? Number(cur.split("-")[0]) : new Date().getFullYear();
@@ -614,6 +662,151 @@
           renderFeedRows();
         });
 
+        /* ---- electric-car charging intervals editor ---- */
+        // The charging-price column header and hint show the live currency so
+        // the user knows to enter the price as <currency> per kWh.
+        function updateCarPriceLabels() {
+          const cur = (currency.value || "€").trim() || "€";
+          document.getElementById("carPriceHeader").textContent =
+            t("settings.carPricePerKwh", { cur });
+          document.getElementById("carPriceHint").textContent =
+            t("settings.carPriceHint", { cur });
+        }
+
+        function persistCar() {
+          EC.saveSettings({
+            carPeriods: carPeriods.map((p) => ({
+              id: p.id,
+              startMonth: p.startMonth,
+              endMonth: p.endMonth,
+              km: Number(p.km) || 0,
+              consumption: Number(p.consumption) || 0,
+              pricePerKwh: Number(p.pricePerKwh) || 0,
+              solarPct: Number(p.solarPct) || 0,
+            })),
+          });
+          flagSaved();
+          updateEvAmortAvailability();
+        }
+
+        // there is usable EV data once at least one interval has a valid date
+        // range and a non-zero distance.
+        function hasEvData() {
+          return carPeriods.some((p) => EC.isPeriodValid(p) && (Number(p.km) || 0) > 0);
+        }
+
+        // the "include EV in amortization" option is only selectable once data
+        // exists; if data is later removed while it was on, turn it back off.
+        function updateEvAmortAvailability() {
+          const has = hasEvData();
+          evAmortSwitch.disabled = !has;
+          evAmortSwitch.closest(".switch-row").classList.toggle("disabled", !has);
+          if (!has && evAmortSwitch.checked) {
+            evAmortSwitch.checked = false;
+            EC.saveSettings({ evInAmortization: false });
+          }
+        }
+
+        function renderCarRows() {
+          closePop();
+          if (carPeriods.length === 0) {
+            carBody.innerHTML =
+              '<tr><td colspan="7" class="muted" style="padding:18px">' +
+              t("settings.noCarPeriods") +
+              "</td></tr>";
+          } else {
+            carBody.innerHTML = carPeriods
+              .map(
+                (p) => `
+                  <tr data-id="${EC.escapeHtml(p.id)}">
+                    <td>${dpTriggerHTML("startMonth", p.startMonth)}</td>
+                    <td>${dpTriggerHTML("endMonth", p.endMonth)}</td>
+                    <td><input type="number" min="0" step="any" inputmode="decimal" data-field="km" value="${p.km ?? ""}" placeholder="0" /></td>
+                    <td><input type="number" min="0" step="any" inputmode="decimal" data-field="consumption" value="${p.consumption ?? ""}" placeholder="0.0" /></td>
+                    <td><input type="number" min="0" step="any" inputmode="decimal" data-field="pricePerKwh" value="${p.pricePerKwh ?? ""}" placeholder="0.00" /></td>
+                    <td><input type="number" min="0" max="100" step="any" inputmode="decimal" data-field="solarPct" value="${p.solarPct ?? ""}" placeholder="0" /></td>
+                    <td><button class="row-del" data-del="${EC.escapeHtml(p.id)}" title="${t("settings.removeTitle")}">✕</button></td>
+                  </tr>`
+              )
+              .join("");
+          }
+          carBody.querySelectorAll("input").forEach((input) => {
+            input.addEventListener("input", onCarInput);
+          });
+          carBody.querySelectorAll(".dp-trigger").forEach((b) => {
+            b.addEventListener("click", (e) => {
+              e.stopPropagation();
+              openPicker(b);
+            });
+          });
+          carBody.querySelectorAll("[data-del]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              carPeriods = carPeriods.filter((p) => p.id !== btn.dataset.del);
+              persistCar();
+              renderCarRows();
+            });
+          });
+          renderCarValidation();
+        }
+
+        function onCarInput(e) {
+          const tr = e.target.closest("tr");
+          const p = carPeriods.find((x) => x.id === tr.dataset.id);
+          if (!p) return;
+          const field = e.target.dataset.field;
+          if (field === "km" || field === "consumption" || field === "pricePerKwh" || field === "solarPct") {
+            p[field] = e.target.value === "" ? 0 : parseFloat(e.target.value);
+          } else {
+            p[field] = e.target.value;
+          }
+          persistCar();
+          renderCarValidation();
+        }
+
+        function renderCarValidation() {
+          const r = EC.validatePeriodList(carPeriods);
+          const bad = new Set();
+          r.invalid.forEach((p) => bad.add(p.id));
+          r.overlaps.forEach((pair) => {
+            bad.add(pair[0].id);
+            bad.add(pair[1].id);
+          });
+          carBody.querySelectorAll("tr[data-id]").forEach((tr) => {
+            tr.classList.toggle("row-bad", bad.has(tr.dataset.id));
+          });
+
+          const blocks = [];
+          if (r.invalid.length) {
+            blocks.push(alertHTML("error", t("val.invalidTitle"), t("val.invalidBody", { n: r.invalid.length })));
+          }
+          if (r.overlaps.length) {
+            const lines = r.overlaps
+              .map(
+                (pair) =>
+                  "• " + ymLabel(pair[0].startMonth) + "–" + ymLabel(pair[0].endMonth) +
+                  "  " + t("val.overlapJoin") + "  " +
+                  ymLabel(pair[1].startMonth) + "–" + ymLabel(pair[1].endMonth)
+              )
+              .join("<br>");
+            blocks.push(alertHTML("error", t("val.overlapTitle"), t("val.overlapBody") + "<br>" + lines));
+          }
+          carValidation.innerHTML = blocks.join("");
+        }
+
+        document.getElementById("addCarBtn").addEventListener("click", () => {
+          carPeriods.push({
+            id: EC.newId(),
+            startMonth: "",
+            endMonth: "",
+            km: 0,
+            consumption: 0,
+            pricePerKwh: 0,
+            solarPct: 0,
+          });
+          persistCar();
+          renderCarRows();
+        });
+
         /* ---- actions ---- */
         document.getElementById("addBtn").addEventListener("click", () => {
           periods.push({
@@ -632,6 +825,7 @@
           EC.saveSettings({ currency: (currency.value || "€").trim() || "€" });
           flagSaved();
           renderValidation();
+          updateCarPriceLabels();
         });
         pvCost.addEventListener("input", () => {
           EC.saveSettings({ pvCost: parseFloat(pvCost.value) || 0 });
@@ -651,6 +845,10 @@
           EC.saveSettings({ inputMode: solarModeSwitch.checked ? "monthly" : "yearly" });
           flagSaved();
         });
+        evAmortSwitch.addEventListener("change", () => {
+          EC.saveSettings({ evInAmortization: evAmortSwitch.checked });
+          flagSaved();
+        });
 
         // theme + language apply immediately (they are app preferences)
         themeSelect.addEventListener("change", () => {
@@ -665,6 +863,8 @@
           document.title = EC.t("title.settings");
           renderRows(); // re-render dynamic rows + validation in new language
           renderFeedRows();
+          renderCarRows();
+          updateCarPriceLabels();
         });
 
         /* ---- data export / import / clear ---- */
@@ -719,6 +919,8 @@
               currency: "€",
               pricePeriods: [],
               feedPeriods: [],
+              carPeriods: [],
+              evInAmortization: false,
               pvCost: 0,
               batteryCost: 0,
               purchaseYear: null,
@@ -735,13 +937,18 @@
           batteryCost.value = s.batteryCost || "";
           purchaseYear.value = s.purchaseYear || "";
           solarModeSwitch.checked = s.inputMode !== "yearly";
+          evAmortSwitch.checked = !!s.evInAmortization;
           themeSelect.value = s.theme === "light" ? "light" : "dark";
           langSelect.value = s.language === "de" ? "de" : "en";
           // deep copy so edits don't mutate storage until Save
           periods = (s.pricePeriods || []).map((p) => ({ ...p }));
           feedPeriods = (s.feedPeriods || []).map((p) => ({ ...p }));
+          carPeriods = (s.carPeriods || []).map((p) => ({ ...p }));
           renderRows();
           renderFeedRows();
+          renderCarRows();
+          updateCarPriceLabels();
+          updateEvAmortAvailability();
         }
 
         EC.applyPrefs();

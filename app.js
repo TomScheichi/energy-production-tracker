@@ -17,6 +17,15 @@
     currency: "€",
     pricePeriods: [],
     feedPeriods: [], // selling price (feed-in tariff) periods: { id, startMonth, endMonth, price }
+    // electric-car charging intervals:
+    //   { id, startMonth, endMonth, km, consumption, pricePerKwh, solarPct }
+    //   km          -> kilometers driven during the interval
+    //   consumption -> average EV consumption in kWh per 100 km
+    //   pricePerKwh -> charging price per kWh
+    //   solarPct    -> share (0-100) of charging covered by own solar energy
+    carPeriods: [],
+    // when true, EV home-charging savings count toward the PV/battery amortization
+    evInAmortization: false,
     theme: "dark", // "dark" | "light"
     language: "en", // "en" | "de"
     pvCost: 0, // one-off cost of the PV system
@@ -53,6 +62,7 @@
       // migrate a legacy single price into one price period spanning existing data
       if (!Array.isArray(settings.pricePeriods)) settings.pricePeriods = [];
       if (!Array.isArray(settings.feedPeriods)) settings.feedPeriods = [];
+      if (!Array.isArray(settings.carPeriods)) settings.carPeriods = [];
       // legacy solarMode -> inputMode
       if (parsed.inputMode == null && parsed.solarMode != null) {
         settings.inputMode = parsed.solarMode === "monthly" ? "monthly" : "yearly";
@@ -177,6 +187,22 @@
     });
   }
 
+  function sanitizeCarPeriods(arr) {
+    if (!Array.isArray(arr)) return [];
+    return arr.slice(0, 500).map((p) => {
+      p = p && typeof p === "object" ? p : {};
+      return {
+        id: newId(),
+        startMonth: isYM(p.startMonth) ? p.startMonth : "",
+        endMonth: isYM(p.endMonth) ? p.endMonth : "",
+        km: sanitizeNumber(p.km),
+        consumption: sanitizeNumber(p.consumption),
+        pricePerKwh: sanitizeNumber(p.pricePerKwh),
+        solarPct: Math.min(100, sanitizeNumber(p.solarPct)),
+      };
+    });
+  }
+
   function sanitizeEntries(entries) {
     const out = {};
     if (!entries || typeof entries !== "object") return out;
@@ -224,6 +250,8 @@
       clean.purchaseYear = sanitizeYear(s.purchaseYear);
       clean.pricePeriods = sanitizePeriods(s.pricePeriods, true);
       clean.feedPeriods = sanitizePeriods(s.feedPeriods, false);
+      clean.carPeriods = sanitizeCarPeriods(s.carPeriods);
+      clean.evInAmortization = !!s.evInAmortization;
       clean.inputMode =
         s.inputMode === "yearly" || s.solarMode === "yearly" ? "yearly" : "monthly";
       result.settings = clean;
@@ -764,17 +792,19 @@
     const batteryCost = Number(s.batteryCost) || 0;
     const investment = pvCost + batteryCost;
     const purchaseYear = s.purchaseYear ? Number(s.purchaseYear) : null;
+    const includeEv = !!s.evInAmortization;
 
     const entries = loadEntries();
-    const years = Object.keys(entries)
-      .map(Number)
-      .sort((a, b) => a - b);
 
-    let totalSavings = 0; // self-use savings
-    let totalFeed = 0; // feed-in income
-    let count = 0; // years that produced any benefit
-    let benefitSincePurchase = 0;
-    years.forEach((y) => {
+    // ---- PV benefit (self-use savings + feed-in income) ----
+    // Averaged over the years that actually produced a PV benefit, so partial /
+    // missing years never dilute the annual rate.
+    const solarYears = Object.keys(entries).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+    let totalSavings = 0;
+    let totalFeed = 0;
+    let solarCount = 0; // years with a PV benefit
+    let solarSincePurchase = 0;
+    solarYears.forEach((y) => {
       const sol = yearStats(y).solar;
       const sv = sol.savings || 0;
       const fi = sol.feedIncome || 0;
@@ -782,15 +812,45 @@
       if (benefit > 0) {
         totalSavings += sv;
         totalFeed += fi;
-        count++;
-        if (purchaseYear == null || y >= purchaseYear) benefitSincePurchase += benefit;
+        solarCount++;
+        if (purchaseYear == null || y >= purchaseYear) solarSincePurchase += benefit;
       }
     });
 
-    const totalBenefit = totalSavings + totalFeed;
-    const avgAnnualBenefit = count ? totalBenefit / count : null;
-    const avgAnnualSavings = count ? totalSavings / count : null;
-    const avgAnnualFeed = count ? totalFeed / count : null;
+    // ---- EV benefit (home charging with own solar) ----
+    // Averaged over the years that touch a charging interval, INDEPENDENTLY of
+    // the PV years. Adding this on top of the PV rate can only raise the total
+    // annual benefit, so enabling the EV can never lengthen the payback.
+    let totalEv = 0;
+    let evCount = 0; // years with an EV benefit
+    let evSincePurchase = 0;
+    if (includeEv) {
+      const evYearSet = new Set();
+      (s.carPeriods || []).forEach((p) => {
+        if (!isPeriodValid(p)) return;
+        const sy = Number(String(p.startMonth).slice(0, 4));
+        const ey = Number(String(p.endMonth).slice(0, 4));
+        for (let y = sy; y <= ey; y++) evYearSet.add(y);
+      });
+      [...evYearSet].sort((a, b) => a - b).forEach((y) => {
+        const ev = evStats(y).savedHome || 0;
+        if (ev > 0) {
+          totalEv += ev;
+          evCount++;
+          if (purchaseYear == null || y >= purchaseYear) evSincePurchase += ev;
+        }
+      });
+    }
+
+    const avgAnnualSavings = solarCount ? totalSavings / solarCount : 0;
+    const avgAnnualFeed = solarCount ? totalFeed / solarCount : 0;
+    const avgAnnualEv = evCount ? totalEv / evCount : null;
+    const hasBenefit = solarCount > 0 || evCount > 0;
+    const avgAnnualBenefit = hasBenefit
+      ? avgAnnualSavings + avgAnnualFeed + (avgAnnualEv || 0)
+      : null;
+
+    const benefitSincePurchase = solarSincePurchase + evSincePurchase;
     const amortYears =
       investment > 0 && avgAnnualBenefit > 0 ? investment / avgAnnualBenefit : null;
     const remaining = Math.max(0, investment - benefitSincePurchase);
@@ -807,6 +867,8 @@
       avgAnnualBenefit,
       avgAnnualSavings,
       avgAnnualFeed,
+      avgAnnualEv,
+      evIncluded: includeEv,
       amortYears,
       savedSincePurchase: benefitSincePurchase,
       remaining,
@@ -814,7 +876,66 @@
       progress,
       paybackYear,
       hasInvestment: investment > 0,
-      hasBenefit: count > 0,
+      hasBenefit,
+    };
+  }
+
+  /* ---- electric car ------------------------------------------------------- */
+
+  // Electric-car charging KPIs derived from the settings.carPeriods intervals.
+  //   year = a calendar year to restrict to, or null / "all" for every interval.
+  // Each interval stores a total km over its month span; when a year is given we
+  // allocate that km proportionally to the months of the interval that fall in
+  // the year. Energy = km/100 × consumption (kWh/100km). solarPct splits the
+  // energy into home charging (own solar → saved) vs. charging away (paid).
+  function evStats(year) {
+    const periods = loadSettings().carPeriods || [];
+    const restrict = year != null && year !== "all";
+    const yStart = restrict ? Number(year) * 12 : null;
+    const yEnd = restrict ? Number(year) * 12 + 11 : null;
+
+    let km = 0;
+    let energy = 0;
+    let homeEnergy = 0;
+    let outsideEnergy = 0;
+    let costOutside = 0; // money paid for charging away from home
+    let savedHome = 0; // money saved by charging at home with own solar
+
+    periods.forEach((p) => {
+      if (!isPeriodValid(p)) return;
+      const s = ymToKey(p.startMonth);
+      const e = ymToKey(p.endMonth);
+      const totalMonths = e - s + 1;
+      let fraction = 1;
+      if (restrict) {
+        const overlap = Math.min(e, yEnd) - Math.max(s, yStart) + 1;
+        if (overlap <= 0) return;
+        fraction = overlap / totalMonths;
+      }
+      const kmPart = (Number(p.km) || 0) * fraction;
+      const energyPart = (kmPart / 100) * (Number(p.consumption) || 0);
+      const solar = Math.min(100, Math.max(0, Number(p.solarPct) || 0)) / 100;
+      const price = Number(p.pricePerKwh) || 0;
+      const home = energyPart * solar;
+      const outside = energyPart * (1 - solar);
+      km += kmPart;
+      energy += energyPart;
+      homeEnergy += home;
+      outsideEnergy += outside;
+      costOutside += outside * price;
+      savedHome += home * price;
+    });
+
+    return {
+      hasData: km > 0 || energy > 0,
+      km,
+      energy,
+      homeEnergy,
+      outsideEnergy,
+      costOutside,
+      savedHome,
+      outsideRatio: energy > 0 ? outsideEnergy / energy : null,
+      homeRatio: energy > 0 ? homeEnergy / energy : null,
     };
   }
 
@@ -953,11 +1074,24 @@
         "Total consumption = grid purchase (your metered/billed kWh) + PV self-use (solar used directly, never bought from the grid). Self-sufficiency is the share of the total covered by your own PV.",
       "consume.empty": "Add consumption on the {link} to see your usage.",
 
+      "ev.h2": "Electric car",
+      "ev.distance": "Distance driven",
+      "ev.costOutside": "Charging cost (away)",
+      "ev.savedHome": "Saved by home charging",
+      "ev.outsideShare": "{pct} of energy charged away",
+      "ev.homeShare": "{pct} of energy charged at home",
+      "ev.splitHome": "Home",
+      "ev.splitOutside": "Away",
+      "ev.note":
+        "Energy = distance × consumption (kWh/100 km). The own-solar share of each interval is charged at home (a saving); the rest is charged away and paid at the charging price.",
+      "ev.emptyYear": "No electric-car data for {year}.",
+
       "amort.h2": "PV system & home battery amortization",
       "amort.investment": "Total investment",
       "amort.investmentSub": "PV {pv} + battery {bat}",
       "amort.avgBenefit": "Avg. benefit / year",
       "amort.benefitSub": "savings {sav} + feed-in {feed}",
+      "amort.benefitSubEv": "savings {sav} + feed-in {feed} + EV {ev}",
       "amort.time": "Amortization time",
       "amort.years": "{n} years",
       "amort.paidBack": "Paid back",
@@ -982,6 +1116,21 @@
       "settings.feedPeriodsDesc":
         "Price you receive per kWh fed into the grid, by validity range.",
       "settings.feedPrice": "Feed-in price /kWh",
+      "settings.carParams": "Electric car parameters",
+      "settings.carParamsDesc":
+        "Charging intervals for your electric car. Each has a validity range (from / to), the kilometers driven, the charging price per kWh and the share covered by your own solar energy.",
+      "settings.carKm": "Kilometers driven",
+      "settings.carConsumption": "Consumption (kWh/100km)",
+      "settings.carPricePerKwh": "Charging price ({cur}/kWh)",
+      "settings.carPriceHint":
+        "Enter the charging price as {cur} per kWh — a number like 0.30 (= 0.30 {cur}/kWh).",
+      "settings.carSolarPct": "Own solar used %",
+      "settings.addCarInterval": "+ Add interval",
+      "settings.noCarPeriods":
+        "No charging intervals yet. Add one to track your electric car.",
+      "settings.evAmortLabel": "Include electric car in amortization",
+      "settings.evAmortHint":
+        "On: the money saved by charging at home with your own solar is added as a yearly benefit to the PV & battery amortization. Off: the EV is shown only in its own statistics and never affects the amortization.",
       "settings.pickMonth": "Pick month",
       "settings.clearDate": "Clear",
       "settings.validFrom": "Valid from",
@@ -1165,11 +1314,24 @@
         "Gesamtverbrauch = Netzbezug (deine abgerechneten kWh laut Zähler) + PV-Eigenverbrauch (direkt selbst genutzter Solarstrom, nie aus dem Netz bezogen). Der Autarkiegrad ist der Anteil des Gesamtverbrauchs, der durch die eigene PV gedeckt wird.",
       "consume.empty": "Erfasse Verbrauch auf der {link}, um deinen Verbrauch zu sehen.",
 
+      "ev.h2": "Elektroauto",
+      "ev.distance": "Gefahrene Strecke",
+      "ev.costOutside": "Ladekosten (auswärts)",
+      "ev.savedHome": "Ersparnis durch Heimladen",
+      "ev.outsideShare": "{pct} der Energie auswärts geladen",
+      "ev.homeShare": "{pct} der Energie zu Hause geladen",
+      "ev.splitHome": "Zuhause",
+      "ev.splitOutside": "Auswärts",
+      "ev.note":
+        "Energie = Strecke × Verbrauch (kWh/100 km). Der Eigen-Solar-Anteil jedes Intervalls wird zu Hause geladen (Ersparnis); der Rest wird auswärts zum Ladepreis bezahlt.",
+      "ev.emptyYear": "Keine Elektroauto-Daten für {year}.",
+
       "amort.h2": "Amortisierungsrechnung PV-Anlage und Hausakku",
       "amort.investment": "Gesamtinvestition",
       "amort.investmentSub": "PV {pv} + Batterie {bat}",
       "amort.avgBenefit": "Ø Ertrag / Jahr",
       "amort.benefitSub": "Ersparnis {sav} + Einspeisung {feed}",
+      "amort.benefitSubEv": "Ersparnis {sav} + Einspeisung {feed} + EV {ev}",
       "amort.time": "Amortisationszeit",
       "amort.years": "{n} Jahre",
       "amort.paidBack": "Bereits amortisiert",
@@ -1194,6 +1356,21 @@
       "settings.feedPeriodsDesc":
         "Vergütung pro ins Netz eingespeister kWh, nach Gültigkeitszeitraum.",
       "settings.feedPrice": "Einspeisetarif /kWh",
+      "settings.carParams": "Parameter Elektroauto",
+      "settings.carParamsDesc":
+        "Ladeintervalle für dein Elektroauto. Jedes hat einen Gültigkeitsbereich (von / bis), die gefahrenen Kilometer, den Ladepreis pro kWh und den Anteil, der durch eigenen Solarstrom gedeckt wird.",
+      "settings.carKm": "Gefahrene Kilometer",
+      "settings.carConsumption": "Verbrauch (kWh/100km)",
+      "settings.carPricePerKwh": "Ladepreis ({cur}/kWh)",
+      "settings.carPriceHint":
+        "Gib den Ladepreis als {cur} pro kWh ein — eine Zahl wie 0,30 (= 0,30 {cur}/kWh).",
+      "settings.carSolarPct": "Anteil eigener Solarstrom %",
+      "settings.addCarInterval": "+ Intervall hinzufügen",
+      "settings.noCarPeriods":
+        "Noch keine Ladeintervalle. Füge eines hinzu, um dein Elektroauto zu erfassen.",
+      "settings.evAmortLabel": "Elektroauto in Amortisation einbeziehen",
+      "settings.evAmortHint":
+        "An: Die durch Laden zu Hause mit eigenem Solarstrom gesparten Kosten werden als jährlicher Ertrag zur Amortisation von PV & Batterie hinzugerechnet. Aus: Das Elektroauto erscheint nur in seiner eigenen Statistik und beeinflusst die Amortisation nicht.",
       "settings.pickMonth": "Monat wählen",
       "settings.clearDate": "Löschen",
       "settings.validFrom": "Gültig von",
@@ -1369,6 +1546,7 @@
     yearStats,
     allYearsStats,
     amortization,
+    evStats,
     t,
     getLang,
     monthName,
