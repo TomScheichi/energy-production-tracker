@@ -1,0 +1,5 @@
+# macOS
+.DS_Store
+
+# local Claude Code settings (tooling, not part of the project)
+.claude/

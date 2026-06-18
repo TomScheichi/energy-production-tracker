@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Electricity Cost & Generation Calculator — Input</title>
+    <script>
+      try {
+        var s = JSON.parse(localStorage.getItem("ec.settings.v1"));
+        if (s && s.theme === "light")
+          document.documentElement.setAttribute("data-theme", "light");
+        if (s && s.language) document.documentElement.setAttribute("lang", s.language);
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <nav id="nav"></nav>
+
+    <main>
+      <div class="page-head">
+        <h1 data-i18n="input.h1">Monthly Consumption</h1>
+        <p data-i18n="input.lead">
+          Enter your energy consumption (kWh) for each month.
+        </p>
+      </div>
+
+      <div class="toolbar">
+        <div class="field-inline">
+          <label for="yearSelect" data-i18n="common.year">Year</label>
+          <select id="yearSelect"></select>
+        </div>
+        <span id="priceInfo" class="muted"></span>
+      </div>
+
+      <div class="card" id="yearlyCard">
+        <h2 data-i18n="input.yearH2">Yearly values</h2>
+        <p class="muted" style="margin-top:0" id="solarDesc"></p>
+        <div class="grid-2">
+          <div>
+            <label for="yearConsumption" data-i18n="input.yearConsumption">Total consumption (kWh / year)</label>
+            <input type="number" id="yearConsumption" min="0" step="any" inputmode="decimal" placeholder="0" />
+          </div>
+          <div></div>
+          <div>
+            <label for="solarProduction" data-i18n="input.solarProdLabel">Total solar production (kWh / year)</label>
+            <input type="number" id="solarProduction" min="0" step="any" inputmode="decimal" placeholder="0" />
+          </div>
+          <div>
+            <label for="solarToGrid" data-i18n="input.solarGridLabel">Solar power fed to grid (kWh / year)</label>
+            <input type="number" id="solarToGrid" min="0" step="any" inputmode="decimal" placeholder="0" />
+          </div>
+        </div>
+        <div class="price-note" style="margin-top:18px">
+          <span data-i18n="input.yearCostLabel">Yearly cost:</span>
+          <strong id="yearCost">—</strong> ·
+          <span data-i18n="input.selfConsumed">Self-consumed:</span>
+          <strong id="solarSelfUse">—</strong>
+        </div>
+      </div>
+
+      <div class="card" id="monthlyCard">
+        <h2 data-i18n="input.h1">Monthly Consumption</h2>
+        <div style="overflow-x:auto">
+        <table class="month-table" id="monthTable">
+          <thead>
+            <tr>
+              <th class="month-name" data-i18n="table.month">Month</th>
+              <th class="h-cons" data-i18n="table.consumption" data-i18n-title="input.hConsumption">Consumption (kWh)</th>
+              <th class="solar-col h-prod" data-i18n="input.solarProdCol" data-i18n-title="input.hProd">Solar produced (kWh)</th>
+              <th class="solar-col h-grid" data-i18n="input.solarGridCol" data-i18n-title="input.hGrid">To grid (kWh)</th>
+              <th class="solar-col h-income" style="text-align: right" data-i18n="input.incomeCol" data-i18n-title="input.hIncome">Income</th>
+              <th class="solar-col h-savings" style="text-align: right" data-i18n="input.savingsCol" data-i18n-title="input.hSavings">Savings</th>
+              <th class="h-cost" style="text-align: right" data-i18n="table.cost" data-i18n-title="input.hCost">Cost</th>
+            </tr>
+          </thead>
+          <tbody id="monthBody"></tbody>
+          <tfoot>
+            <tr>
+              <td class="month-name" data-i18n="table.total">Total</td>
+              <td id="totalKwh" class="c-cons"></td>
+              <td id="totalSolarProd" class="solar-col c-prod"></td>
+              <td id="totalSolarGrid" class="solar-col c-grid"></td>
+              <td id="totalIncome" class="solar-col cost-cell c-income"></td>
+              <td id="totalSavings" class="solar-col cost-cell c-savings"></td>
+              <td id="totalCost" class="cost-cell c-cost"></td>
+            </tr>
+          </tfoot>
+        </table>
+        </div>
+        <p class="muted" style="font-size:12px;margin:14px 0 0" data-i18n="input.costNote">
+          Cost = consumption × effective price per kWh of the covering price period.
+        </p>
+      </div>
+
+      <p class="muted input-tip" data-i18n="input.tip">
+        Tip: leave a month empty if you have no reading yet.
+      </p>
+    </main>
+
+    <div id="toast" class="toast"></div>
+
+    <script src="app.js"></script>
+    <script>
+      (function () {
+        EC.renderNav("input");
+
+        const yearSelect = document.getElementById("yearSelect");
+        const monthBody = document.getElementById("monthBody");
+        const priceInfo = document.getElementById("priceInfo");
+        const toast = document.getElementById("toast");
+
+        let toastTimer = null;
+        function showToast(msg) {
+          toast.textContent = msg;
+          toast.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => toast.classList.remove("show"), 1400);
+        }
+
+        function populateYears(selected) {
+          const years = EC.availableYears();
+          yearSelect.innerHTML = years
+            .map(
+              (y) =>
+                `<option value="${y}" ${y === selected ? "selected" : ""}>${y}</option>`
+            )
+            .join("");
+        }
+
+        function renderPriceInfo() {
+          const s = EC.loadSettings();
+          const n = (s.pricePeriods || []).length;
+          if (n === 0) {
+            priceInfo.innerHTML =
+              '⚠️ <a href="settings.html">' + EC.t("input.priceNoneLink") + "</a>";
+          } else {
+            priceInfo.innerHTML =
+              EC.t("input.priceDefined", { n: n }) +
+              ' · <a href="settings.html">' + EC.t("common.manage") + "</a>";
+          }
+        }
+
+        // cost cell content for a month: blank, a price-missing flag, or the cost
+        function costCellHTML(m) {
+          if (!m.hasValue) return "—";
+          if (m.missingPrice)
+            return '<span class="no-price">' + EC.t("input.noPrice") + "</span>";
+          return EC.formatMoney(m.cost);
+        }
+
+        const yearConsumption = document.getElementById("yearConsumption");
+        const solarProduction = document.getElementById("solarProduction");
+        const solarToGrid = document.getElementById("solarToGrid");
+        const solarSelfUse = document.getElementById("solarSelfUse");
+        const yearCost = document.getElementById("yearCost");
+        const solarDesc = document.getElementById("solarDesc");
+
+        // populate + refresh the yearly-values card (yearly input mode)
+        function renderYearly() {
+          const year = Number(yearSelect.value);
+          const solar = EC.getSolar(year);
+          const cons = EC.getYearlyConsumption(year);
+          solarDesc.textContent = EC.t("input.yearDesc", { year: year });
+          yearConsumption.value = cons != null ? cons : "";
+          solarProduction.value = solar.production != null ? solar.production : "";
+          solarToGrid.value = solar.toGrid != null ? solar.toGrid : "";
+          updateYearlyDerived();
+        }
+
+        function updateYearlyDerived() {
+          const stats = EC.yearStats(Number(yearSelect.value));
+          solarSelfUse.textContent =
+            stats.solar.selfUse != null ? EC.formatKwh(stats.solar.selfUse) : "—";
+          yearCost.textContent =
+            stats.totalKwh > 0 ? EC.formatMoney(stats.totalCost) : "—";
+        }
+
+        yearConsumption.addEventListener("input", () => {
+          const raw = yearConsumption.value;
+          EC.setYearlyConsumption(
+            Number(yearSelect.value),
+            raw === "" ? null : parseFloat(raw)
+          );
+          updateYearlyDerived();
+        });
+        solarProduction.addEventListener("input", () =>
+          onSolarInput("production", solarProduction)
+        );
+        solarToGrid.addEventListener("input", () => onSolarInput("toGrid", solarToGrid));
+
+        function onSolarInput(field, el) {
+          const year = Number(yearSelect.value);
+          const raw = el.value;
+          EC.setSolar(year, field, raw === "" ? null : parseFloat(raw));
+          updateYearlyDerived();
+        }
+
+        const monthTable = document.getElementById("monthTable");
+        const monthlyCard = document.getElementById("monthlyCard");
+        const yearlyCard = document.getElementById("yearlyCard");
+        const tip = document.querySelector(".input-tip");
+
+        function isMonthly() {
+          return EC.loadSettings().inputMode !== "yearly";
+        }
+
+        function applyMode() {
+          const monthly = isMonthly();
+          monthTable.classList.toggle("monthly", monthly);
+          monthlyCard.style.display = monthly ? "" : "none";
+          yearlyCard.style.display = monthly ? "none" : "";
+          if (tip) tip.style.display = monthly ? "" : "none";
+        }
+
+        function moneyCell(v) {
+          return v != null ? EC.formatMoney(v) : "—";
+        }
+
+        function updateTotals(stats) {
+          document.getElementById("totalKwh").textContent = EC.formatKwh(stats.totalKwh);
+          document.getElementById("totalCost").textContent = EC.formatMoney(stats.totalCost);
+          if (isMonthly()) {
+            document.getElementById("totalSolarProd").textContent =
+              stats.solar.production != null ? EC.formatKwh(stats.solar.production) : "—";
+            document.getElementById("totalSolarGrid").textContent =
+              stats.solar.toGrid != null ? EC.formatKwh(stats.solar.toGrid) : "—";
+            const incomeTotal = stats.months.reduce((s, m) => s + (m.feedIncome || 0), 0);
+            const savingsTotal = stats.months.reduce((s, m) => s + (m.savings || 0), 0);
+            document.getElementById("totalIncome").textContent = EC.formatMoney(incomeTotal);
+            document.getElementById("totalSavings").textContent = EC.formatMoney(savingsTotal);
+          }
+        }
+
+        function render() {
+          applyMode();
+          const year = Number(yearSelect.value);
+          const stats = EC.yearStats(year);
+
+          monthBody.innerHTML = stats.months
+            .map((m) => {
+              const val = m.hasValue ? m.kwh : "";
+              const prodVal = m.solarProd != null ? m.solarProd : "";
+              const gridVal = m.solarGrid != null ? m.solarGrid : "";
+              return `
+                <tr>
+                  <td class="month-name">${EC.monthName(m.index)}</td>
+                  <td>
+                    <input type="number" min="0" step="any" inputmode="decimal"
+                      data-month="${m.index}" value="${val}" placeholder="0" />
+                  </td>
+                  <td class="solar-col solar-cell">
+                    <input type="number" min="0" step="any" inputmode="decimal"
+                      data-solar="prod" data-month="${m.index}" value="${prodVal}" placeholder="0" />
+                  </td>
+                  <td class="solar-col solar-cell">
+                    <input type="number" min="0" step="any" inputmode="decimal"
+                      data-solar="grid" data-month="${m.index}" value="${gridVal}" placeholder="0" />
+                  </td>
+                  <td class="solar-col cost-cell c-income" data-income="${m.index}">${moneyCell(m.feedIncome)}</td>
+                  <td class="solar-col cost-cell c-savings" data-savings="${m.index}">${moneyCell(m.savings)}</td>
+                  <td class="cost-cell c-cost" data-cost="${m.index}">${costCellHTML(m)}</td>
+                </tr>`;
+            })
+            .join("");
+
+          renderPriceInfo();
+          updateTotals(stats);
+
+          monthBody.querySelectorAll("input[data-month]:not([data-solar])").forEach((input) => {
+            input.addEventListener("input", onInput);
+          });
+          monthBody.querySelectorAll("input[data-solar]").forEach((input) => {
+            input.addEventListener("input", onSolarMonthInput);
+          });
+
+          renderYearly();
+        }
+
+        function onInput(e) {
+          const month = Number(e.target.dataset.month);
+          const year = Number(yearSelect.value);
+          const raw = e.target.value;
+          const kwh = raw === "" ? null : parseFloat(raw);
+
+          EC.setMonthValue(year, month, kwh);
+
+          // update just this row + totals without full re-render (keeps focus)
+          const stats = EC.yearStats(year);
+          const m = stats.months[month];
+          const costCell = monthBody.querySelector(`[data-cost="${month}"]`);
+          if (costCell) costCell.innerHTML = costCellHTML(m);
+          updateTotals(stats);
+        }
+
+        function onSolarMonthInput(e) {
+          const month = Number(e.target.dataset.month);
+          const field = e.target.dataset.solar; // "prod" | "grid"
+          const year = Number(yearSelect.value);
+          const raw = e.target.value;
+          EC.setMonthlySolar(year, month, field, raw === "" ? null : parseFloat(raw));
+          const stats = EC.yearStats(year);
+          const m = stats.months[month];
+          const incCell = monthBody.querySelector(`[data-income="${month}"]`);
+          const savCell = monthBody.querySelector(`[data-savings="${month}"]`);
+          if (incCell) incCell.textContent = moneyCell(m.feedIncome);
+          if (savCell) savCell.textContent = moneyCell(m.savings);
+          updateTotals(stats);
+        }
+
+        yearSelect.addEventListener("change", render);
+
+        EC.applyPrefs();
+        document.title = EC.t("title.input");
+        populateYears(new Date().getFullYear());
+        renderPriceInfo();
+        render();
+      })();
+    </script>
+  </body>
+</html>

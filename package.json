@@ -1,0 +1,9 @@
+{
+  "name": "EnergyProductionTracker",
+  "version": "1.0.0",
+  "description": "EnergyProductionTracker — a dependency-free static web app to track electricity consumption, generation, feed-in and cost.",
+  "private": true,
+  "scripts": {
+    "start": "python3 -m http.server 8000"
+  }
+}

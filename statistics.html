@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Electricity Cost & Generation Calculator — Statistics</title>
+    <script>
+      try {
+        var s = JSON.parse(localStorage.getItem("ec.settings.v1"));
+        if (s && s.theme === "light")
+          document.documentElement.setAttribute("data-theme", "light");
+        if (s && s.language) document.documentElement.setAttribute("lang", s.language);
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <nav id="nav"></nav>
+
+    <main>
+      <div class="page-head">
+        <h1 data-i18n="stats.h1">Statistics</h1>
+        <p data-i18n="stats.lead">Yearly totals and monthly averages.</p>
+      </div>
+
+      <div class="toolbar">
+        <div class="field-inline">
+          <label for="yearSelect" data-i18n="common.year">Year</label>
+          <select id="yearSelect"></select>
+        </div>
+        <span id="chartToggle" class="field-inline">
+          <label for="metricSelect" data-i18n="common.show">Show</label>
+          <select id="metricSelect">
+            <option value="energy" data-i18n="stats.viewEnergy">Energy</option>
+            <option value="cost" data-i18n="stats.viewCost">Costs</option>
+            <option value="autarky" data-i18n="stats.viewAutarky">Self-sufficiency</option>
+          </select>
+        </span>
+      </div>
+
+      <div class="kpi-groups">
+        <div class="stat-pair g-cost">
+          <div class="stat">
+            <p class="label" id="totalLabel" data-i18n="stats.absCostYear">Absolute cost / year</p>
+            <div class="value" id="totalCost">—</div>
+            <div class="sub" id="totalKwh"></div>
+          </div>
+          <div class="stat">
+            <p class="label" data-i18n="stats.avgCostMonth">Average cost / month</p>
+            <div class="value" id="avgCost">—</div>
+            <div class="sub" id="avgKwh"></div>
+          </div>
+        </div>
+        <div class="stat-pair g-income">
+          <div class="stat">
+            <p class="label" id="incomeLabel" data-i18n="stats.incomeYear">Income / year</p>
+            <div class="value" id="incomeYear">—</div>
+            <div class="sub" id="incomeYearSub"></div>
+          </div>
+          <div class="stat">
+            <p class="label" data-i18n="stats.incomeMonth">Avg. income / month</p>
+            <div class="value" id="incomeMonth">—</div>
+            <div class="sub" id="incomeMonthSub"></div>
+          </div>
+        </div>
+        <div class="stat-pair g-savings">
+          <div class="stat">
+            <p class="label" id="savingsLabel" data-i18n="stats.savingsYear">Savings / year</p>
+            <div class="value" id="savingsYear">—</div>
+            <div class="sub" id="savingsYearSub"></div>
+          </div>
+          <div class="stat">
+            <p class="label" data-i18n="stats.savingsMonth">Avg. savings / month</p>
+            <div class="value" id="savingsMonth">—</div>
+            <div class="sub" id="savingsMonthSub"></div>
+          </div>
+        </div>
+        <div class="stat-pair g-months">
+          <div class="stat">
+            <p class="label" data-i18n="stats.monthsWithData">Recorded months</p>
+            <div class="value" id="monthsCount">—</div>
+            <div class="sub" id="priceSub"></div>
+          </div>
+          <div class="stat info-tile" tabindex="0">
+            <p class="label">
+              <span data-i18n="stats.fiktivLabel">Notional income / month</span>
+              <span class="info-badge" aria-hidden="true">i</span>
+            </p>
+            <div class="value" id="fiktivValue">—</div>
+            <div class="sub" id="fiktivSub"></div>
+            <div class="info-pop" data-i18n="stats.fiktivInfo"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 id="chartTitle">Monthly cost</h2>
+        <div class="chart" id="chart"></div>
+      </div>
+
+      <div class="card" id="solarCard">
+        <h2 data-i18n="solar.h2">Solar: self-use vs. grid</h2>
+        <div id="solarContent"></div>
+      </div>
+
+      <div class="card" id="feedCard">
+        <h2 data-i18n="feed.h2">Feed-in income</h2>
+        <div id="feedContent"></div>
+      </div>
+
+      <div class="card" id="consumeCard">
+        <h2 data-i18n="consume.h2">Electricity consumption</h2>
+        <div id="consumeContent"></div>
+      </div>
+
+      <div class="card" id="amortCard">
+        <h2 data-i18n="amort.h2">PV &amp; battery amortization</h2>
+        <div id="amortContent"></div>
+      </div>
+    </main>
+
+    <script src="app.js"></script>
+    <script>
+      (function () {
+        EC.renderNav("stats");
+
+        const yearSelect = document.getElementById("yearSelect");
+        const metricSelect = document.getElementById("metricSelect");
+        const chart = document.getElementById("chart");
+
+        function populateYears(selected) {
+          const years = EC.availableYears();
+          yearSelect.innerHTML =
+            `<option value="all" ${selected === "all" ? "selected" : ""}>${EC.t("stats.allYears")}</option>` +
+            years
+              .map(
+                (y) =>
+                  `<option value="${y}" ${String(y) === String(selected) ? "selected" : ""}>${y}</option>`
+              )
+              .join("");
+        }
+
+        const solarContent = document.getElementById("solarContent");
+
+        function pct(x) {
+          return EC.formatNumber(x * 100) + " %";
+        }
+
+        // compact integer label for bar tops (locale-aware, no decimals)
+        function compact(v) {
+          return new Intl.NumberFormat(EC.getLang() === "de" ? "de-DE" : "en-US", {
+            maximumFractionDigits: 0,
+          }).format(v);
+        }
+
+        function renderSolar(solar) {
+          if (!solar.hasData) {
+            const link = '<a href="index.html">' + EC.t("common.inputPage") + "</a>";
+            solarContent.innerHTML =
+              '<div class="empty-state" style="padding:20px">' +
+              EC.t("solar.empty", { link: link }) +
+              "</div>";
+            return;
+          }
+
+          const selfPct = solar.selfUseRate * 100;
+          const gridPct = solar.toGridRate * 100;
+
+          const savedValue =
+            solar.savings != null ? EC.formatMoney(solar.savings) : "—";
+          const savedSub =
+            solar.savingsRate != null
+              ? "Ø " + EC.formatNumber(solar.savingsRate) + " " + EC.escapeHtml(EC.loadSettings().currency) + " /kWh"
+              : EC.t("solar.savedNoRate");
+
+          solarContent.innerHTML =
+            '<div class="stat-grid">' +
+            stat(EC.t("solar.totalProd"), EC.formatKwh(solar.production), "", "green") +
+            stat(EC.t("solar.selfConsumed"), EC.formatKwh(solar.selfUse), pct(solar.selfUseRate), "green") +
+            stat(EC.t("solar.fedGrid"), EC.formatKwh(solar.toGrid), pct(solar.toGridRate), "accent") +
+            stat(EC.t("solar.saved"), savedValue, savedSub, "green") +
+            "</div>" +
+            '<div class="split-bar">' +
+            '<div class="split self" style="width:' + selfPct + '%">' +
+              (selfPct >= 12 ? EC.t("solar.splitSelf") + " " + pct(solar.selfUseRate) : "") + "</div>" +
+            '<div class="split grid" style="width:' + gridPct + '%">' +
+              (gridPct >= 12 ? EC.t("solar.splitGrid") + " " + pct(solar.toGridRate) : "") + "</div>" +
+            "</div>" +
+            '<div class="split-legend">' +
+            '<span><i class="dot self"></i>' + EC.t("solar.selfConsumed") + "</span>" +
+            '<span><i class="dot grid"></i>' + EC.t("solar.fedGrid") + "</span>" +
+            "</div>";
+        }
+
+        function stat(label, value, sub, cls) {
+          return (
+            '<div class="stat"><p class="label">' + label + "</p>" +
+            '<div class="value ' + (cls || "") + '">' + value + "</div>" +
+            (sub ? '<div class="sub">' + sub + "</div>" : "") +
+            "</div>"
+          );
+        }
+
+        const feedContent = document.getElementById("feedContent");
+
+        function renderFeed(solar) {
+          // need both feed-in energy and a feed-in rate to show income
+          if (!solar.hasData || solar.feedIncome == null) {
+            const link = '<a href="settings.html">' + EC.t("amort.settingsLink") + "</a>";
+            feedContent.innerHTML =
+              '<div class="empty-state" style="padding:20px">' +
+              EC.t("feed.empty", { link: link }) +
+              "</div>";
+            return;
+          }
+          const rateSub =
+            solar.feedRate != null
+              ? "Ø " + EC.formatNumber(solar.feedRate) + " " + EC.escapeHtml(EC.loadSettings().currency) + " /kWh"
+              : "";
+          feedContent.innerHTML =
+            '<div class="stat-grid">' +
+            stat(EC.t("feed.fedGrid"), EC.formatKwh(solar.toGrid), "", "accent") +
+            stat(EC.t("feed.rate"), rateSub || "—", "") +
+            stat(EC.t("feed.income"), EC.formatMoney(solar.feedIncome), "", "green") +
+            "</div>";
+        }
+
+        const consumeContent = document.getElementById("consumeContent");
+
+        function renderConsumption(stats) {
+          const grid = stats.totalKwh; // metered consumption = grid purchase
+          const self = stats.solar.selfUse || 0; // PV self-use on top
+          const total = grid + self; // total electricity used
+          if (total <= 0) {
+            const link = '<a href="index.html">' + EC.t("common.inputPage") + "</a>";
+            consumeContent.innerHTML =
+              '<div class="empty-state" style="padding:20px">' +
+              EC.t("consume.empty", { link: link }) +
+              "</div>";
+            return;
+          }
+          const autarky = self / total; // share covered by own PV
+          const selfPct = autarky * 100;
+          const gridPct = 100 - selfPct;
+          const months = stats.monthsWithData;
+          const avgMonth = months > 0 ? total / months : null;
+          const gridMonth = months > 0 ? grid / months : null;
+
+          consumeContent.innerHTML =
+            '<div class="stat-grid cols-3">' +
+            // row 1: total (absolute), average, self-sufficiency
+            stat(EC.t("consume.total"), EC.formatKwh(total), EC.t("consume.totalSub"), "orange") +
+            stat(
+              EC.t("consume.avgMonth"),
+              avgMonth != null ? EC.formatKwh(avgMonth) : "—",
+              "",
+              "orange"
+            ) +
+            stat(EC.t("consume.autarky"), pct(autarky), "", "green") +
+            // row 2: consumption excl. PV (absolute), average
+            stat(EC.t("consume.nonPv"), EC.formatKwh(grid), "", "orange") +
+            stat(
+              EC.t("consume.nonPvMonth"),
+              gridMonth != null ? EC.formatKwh(gridMonth) : "—",
+              "",
+              "orange"
+            ) +
+            "</div>" +
+            '<div class="split-bar">' +
+            '<div class="split self" style="width:' + selfPct + '%">' +
+              (selfPct >= 12 ? EC.t("consume.selfUse") + " " + pct(autarky) : "") + "</div>" +
+            '<div class="split netz" style="width:' + gridPct + '%">' +
+              (gridPct >= 12 ? EC.t("consume.grid") + " " + pct(1 - autarky) : "") + "</div>" +
+            "</div>" +
+            '<div class="split-legend">' +
+            '<span><i class="dot self"></i>' + EC.t("consume.selfUse") + "</span>" +
+            '<span><i class="dot netz"></i>' + EC.t("consume.grid") + "</span>" +
+            "</div>" +
+            '<p class="muted" style="font-size:12px;margin:14px 0 0">' +
+            EC.escapeHtml(EC.t("consume.note")) +
+            "</p>";
+        }
+
+        const amortContent = document.getElementById("amortContent");
+
+        function formatYears(y) {
+          return EC.t("amort.years", { n: EC.formatNumber(y) });
+        }
+
+        function renderAmort() {
+          const a = EC.amortization();
+          if (!a.hasInvestment) {
+            const link = '<a href="settings.html">' + EC.t("amort.settingsLink") + "</a>";
+            amortContent.innerHTML =
+              '<div class="empty-state" style="padding:20px">' +
+              EC.t("amort.needCost", { link: link }) +
+              "</div>";
+            return;
+          }
+          if (!a.hasBenefit) {
+            amortContent.innerHTML =
+              '<div class="empty-state" style="padding:20px">' +
+              EC.t("amort.needSavings") +
+              "</div>";
+            return;
+          }
+
+          const invSub = EC.t("amort.investmentSub", {
+            pv: EC.formatMoney(a.pvCost),
+            bat: EC.formatMoney(a.batteryCost),
+          });
+          const benefitSub = EC.t("amort.benefitSub", {
+            sav: EC.formatMoney(a.avgAnnualSavings),
+            feed: EC.formatMoney(a.avgAnnualFeed),
+          });
+          const timeVal = a.amortYears != null ? formatYears(a.amortYears) : "—";
+          const paybackVal = a.paybackYear != null ? String(Math.ceil(a.paybackYear)) : "—";
+          const paidSub = EC.t("amort.remainingSub", { remaining: EC.formatMoney(a.remaining) });
+          const progPct = a.progress != null ? a.progress * 100 : 0;
+          const progLabel = EC.formatNumber(progPct) + " %";
+
+          amortContent.innerHTML =
+            '<div class="stat-grid">' +
+            stat(EC.t("amort.investment"), EC.formatMoney(a.investment), invSub) +
+            stat(EC.t("amort.avgBenefit"), EC.formatMoney(a.avgAnnualBenefit), benefitSub, "green") +
+            stat(EC.t("amort.time"), timeVal, "", "accent") +
+            stat(EC.t("amort.payback"), paybackVal, paidSub) +
+            "</div>" +
+            '<div class="split-bar" style="margin-top:4px">' +
+            '<div class="split self" style="width:' + progPct + '%">' +
+              (progPct >= 12 ? progLabel : "") + "</div>" +
+            '<div class="split remain" style="width:' + (100 - progPct) + '%"></div>' +
+            "</div>" +
+            '<div class="split-legend">' +
+            '<span><i class="dot self"></i>' + EC.t("amort.paidBack") + " · " +
+              EC.formatMoney(a.savedSincePurchase) + "</span>" +
+            "</div>" +
+            '<p class="muted" style="font-size:12px;margin:12px 0 0">' +
+            EC.escapeHtml(EC.t("amort.estimate")) +
+            "</p>";
+        }
+
+        function render() {
+          const sel = yearSelect.value;
+          const isAll = sel === "all";
+          const metric = metricSelect.value;
+          const stats = isAll ? EC.allYearsStats() : EC.yearStats(Number(sel));
+
+          document.getElementById("totalLabel").textContent = isAll
+            ? EC.t("stats.totalCostAll")
+            : EC.t("stats.absCostYear");
+          document.getElementById("totalCost").textContent = EC.formatMoney(stats.totalCost);
+          document.getElementById("totalKwh").textContent =
+            EC.formatKwh(stats.totalKwh) + " " + EC.t("stats.totalSuffix");
+          document.getElementById("avgCost").textContent = EC.formatMoney(stats.avgMonthlyCost);
+          document.getElementById("avgKwh").textContent =
+            EC.formatKwh(stats.avgMonthlyKwh) + " " + EC.t("stats.avgSuffix");
+
+          // income (feed-in) and savings (self-use), in the same year + monthly
+          // average layout as the costs above.
+          const money = (v) => (v != null ? EC.formatMoney(v) : "—");
+          const perMonth = (v) =>
+            v != null && stats.monthsWithData > 0
+              ? EC.formatMoney(v / stats.monthsWithData)
+              : "—";
+          // kWh detail behind each money figure (total + monthly average)
+          const kwhTotal = (v) =>
+            v != null ? EC.formatKwh(v) + " " + EC.t("stats.totalSuffix") : "";
+          const kwhAvg = (v) =>
+            v != null && stats.monthsWithData > 0
+              ? EC.formatKwh(v / stats.monthsWithData) + " " + EC.t("stats.avgSuffix")
+              : "";
+
+          document.getElementById("incomeLabel").textContent = isAll
+            ? EC.t("stats.incomeAll")
+            : EC.t("stats.incomeYear");
+          document.getElementById("incomeYear").textContent = money(stats.solar.feedIncome);
+          document.getElementById("incomeMonth").textContent = perMonth(stats.solar.feedIncome);
+          document.getElementById("incomeYearSub").textContent = kwhTotal(stats.solar.toGrid);
+          document.getElementById("incomeMonthSub").textContent = kwhAvg(stats.solar.toGrid);
+
+          document.getElementById("savingsLabel").textContent = isAll
+            ? EC.t("stats.savingsAll")
+            : EC.t("stats.savingsYear");
+          document.getElementById("savingsYear").textContent = money(stats.solar.savings);
+          document.getElementById("savingsMonth").textContent = perMonth(stats.solar.savings);
+          document.getElementById("savingsYearSub").textContent = kwhTotal(stats.solar.selfUse);
+          document.getElementById("savingsMonthSub").textContent = kwhAvg(stats.solar.selfUse);
+
+          // fictional monthly income = avg savings/month + avg feed-in/month;
+          // grey detail = the matching avg kWh (self-use + fed to grid) per month
+          const m = stats.monthsWithData;
+          const sav = stats.solar.savings;
+          const inc = stats.solar.feedIncome;
+          const su = stats.solar.selfUse;
+          const tg = stats.solar.toGrid;
+          const hasMoney = (sav != null || inc != null) && m > 0;
+          const hasKwh = (su != null || tg != null) && m > 0;
+          document.getElementById("fiktivValue").textContent = hasMoney
+            ? EC.formatMoney(((sav || 0) + (inc || 0)) / m)
+            : "—";
+          document.getElementById("fiktivSub").textContent = hasKwh
+            ? EC.formatKwh(((su || 0) + (tg || 0)) / m) + " " + EC.t("stats.avgSuffix")
+            : "";
+
+          document.getElementById("monthsCount").textContent = isAll
+            ? String(stats.monthsWithData)
+            : stats.monthsWithData + " / 12";
+          document.getElementById("priceSub").innerHTML =
+            stats.monthsMissingPrice > 0
+              ? '<span class="no-price">' +
+                EC.t("stats.monthsNoPrice", { n: stats.monthsMissingPrice }) +
+                "</span>"
+              : isAll
+              ? EC.t("stats.yearsData", { n: stats.yearsWithData })
+              : EC.t("stats.monthsPriced", { n: stats.monthsPriced });
+
+          renderSolar(stats.solar);
+          renderFeed(stats.solar);
+          renderConsumption(stats);
+          renderAmort();
+
+          // ---- chart: grouped bars, per-year for "All", per-month otherwise ----
+          // Two views: "energy" (kWh: consumption / production / feed-in) and
+          // "cost" (€: energy cost + solar benefit). Each series is one bar in
+          // a group, drawn next to the others.
+          const isCost = metric === "cost";
+          const isAut = metric === "autarky";
+          const fmt = isAut
+            ? (v) => EC.formatNumber(v) + " %"
+            : isCost
+            ? EC.formatMoney
+            : EC.formatKwh;
+          const unitLabel = isAut ? "%" : isCost ? EC.loadSettings().currency : "kWh";
+
+          // self-sufficiency % = PV self-use / (grid purchase + PV self-use)
+          const autarkyPct = (grid, self) => {
+            const tot = (grid || 0) + (self || 0);
+            return tot > 0 ? ((self || 0) / tot) * 100 : 0;
+          };
+
+          const series = isAut
+            ? [
+                {
+                  label: EC.t("stats.sAutarky"),
+                  cls: "s-aut",
+                  m: (m) => {
+                    const self = Math.max(0, (m.solarProd || 0) - (m.solarGrid || 0));
+                    return {
+                      v: autarkyPct(m.kwh, self),
+                      has: m.hasValue || m.solarProd != null,
+                    };
+                  },
+                  y: (p) => {
+                    const self =
+                      p.production != null && p.toGrid != null
+                        ? Math.max(0, p.production - p.toGrid)
+                        : 0;
+                    return { v: autarkyPct(p.totalKwh, self), has: p.hasData };
+                  },
+                },
+              ]
+            : isCost
+            ? [
+                {
+                  label: EC.t("stats.sEnergyCost"),
+                  cls: "s-cost",
+                  m: (m) => ({ v: m.cost, has: m.hasValue && m.hasPrice }),
+                  y: (p) => ({ v: p.totalCost, has: p.hasData }),
+                },
+                {
+                  label: EC.t("stats.sSolarYield"),
+                  cls: "s-solar",
+                  m: (m) => ({ v: m.solarValue, has: m.solarValue != null }),
+                  y: (p) => ({ v: p.solarValue, has: p.solarValue != null }),
+                },
+              ]
+            : [
+                {
+                  label: EC.t("stats.sConsumption"),
+                  cls: "s-use",
+                  m: (m) => ({ v: m.kwh, has: m.hasValue }),
+                  y: (p) => ({ v: p.totalKwh, has: p.hasData }),
+                },
+                {
+                  label: EC.t("stats.sProduction"),
+                  cls: "s-prod",
+                  m: (m) => ({ v: m.solarProd, has: m.solarProd != null }),
+                  y: (p) => ({ v: p.production, has: p.production != null }),
+                },
+                {
+                  label: EC.t("stats.sFeedin"),
+                  cls: "s-grid",
+                  m: (m) => ({ v: m.solarGrid, has: m.solarGrid != null }),
+                  y: (p) => ({ v: p.toGrid, has: p.toGrid != null }),
+                },
+              ];
+
+          // year granularity = "All years" OR yearly input mode (one bar/year)
+          const yearMode = EC.loadSettings().inputMode === "yearly";
+          const byYear = isAll || yearMode;
+
+          const titleKey = isAut
+            ? byYear ? "stats.chartYearlyAut" : "stats.chartMonthlyAut"
+            : isCost
+            ? byYear ? "stats.chartYearlyCost" : "stats.chartMonthlyCost"
+            : byYear ? "stats.chartYearlyEnergy" : "stats.chartMonthlyEnergy";
+          document.getElementById("chartTitle").textContent =
+            EC.t(titleKey) + " (" + unitLabel + ")";
+
+          let source;
+          if (isAll) source = stats.perYear;
+          else if (yearMode)
+            source = [
+              {
+                year: Number(sel),
+                totalKwh: stats.totalKwh,
+                totalCost: stats.totalCost,
+                production: stats.solar.production,
+                toGrid: stats.solar.toGrid,
+                solarValue: stats.solar.hasData
+                  ? (stats.solar.savings || 0) + (stats.solar.feedIncome || 0)
+                  : null,
+                hasData: stats.monthsWithData > 0 || stats.solar.hasData,
+              },
+            ];
+          else source = stats.months;
+
+          const items = source.map((p) => ({
+            label: byYear ? String(p.year) : EC.monthShort(p.index),
+            vals: series.map((s) => (byYear ? s.y(p) : s.m(p))),
+          }));
+
+          const noData = !items.some((it) => it.vals.some((vh) => vh.has && vh.v != null));
+          if (noData) {
+            const link = '<a href="index.html">' + EC.t("common.inputPage") + "</a>";
+            chart.innerHTML =
+              '<div class="empty-state" style="margin:auto">' +
+              (isAll
+                ? EC.t("stats.emptyAll", { link: link })
+                : EC.t("stats.emptyYear", { year: sel, link: link })) +
+              "</div>";
+            return;
+          }
+
+          let rawMax = 0;
+          items.forEach((it) =>
+            it.vals.forEach((vh) => {
+              if (vh.has && vh.v != null) rawMax = Math.max(rawMax, vh.v);
+            })
+          );
+          // self-sufficiency is a percentage -> fixed 0..100 axis
+          const top = isAut ? 100 : niceMax(rawMax);
+
+          // y-axis ticks from 0 to top (5 evenly spaced lines)
+          const TICKS = 4;
+          let yAxis = "";
+          let gridlines = "";
+          for (let i = 0; i <= TICKS; i++) {
+            const frac = i / TICKS;
+            const pct = frac * 100;
+            yAxis += `<div class="ytick" style="bottom:${pct}%">${compact(top * frac)}</div>`;
+            gridlines += `<div class="gridline" style="bottom:${pct}%"></div>`;
+          }
+
+          const bars = items
+            .map((it) => {
+              const group = it.vals
+                .map((vh, si) => {
+                  const has = vh.has && vh.v != null;
+                  const v = has ? vh.v : 0;
+                  const pct = has ? Math.max(1, (v / top) * 100) : 0;
+                  const tip = has ? fmt(v) : EC.t("stats.noDataTip");
+                  return `<div class="bar ${series[si].cls} ${has ? "" : "empty"}" style="height:${pct}%" data-tip="${tip}"></div>`;
+                })
+                .join("");
+              return `<div class="bcol grouped">${group}</div>`;
+            })
+            .join("");
+
+          const xLabels = items
+            .map((it) => `<div class="xlabel">${it.label}</div>`)
+            .join("");
+
+          const legend =
+            '<div class="chart-legend">' +
+            series
+              .map((s) => `<span><i class="dot ${s.cls}"></i>${s.label}</span>`)
+              .join("") +
+            "</div>";
+
+          chart.innerHTML =
+            '<div class="chart2">' +
+            '<div class="chart2-main">' +
+            '<div class="chart2-y">' + yAxis + "</div>" +
+            '<div class="chart2-plot">' + gridlines +
+            '<div class="chart2-bars">' + bars + "</div>" +
+            "</div></div>" +
+            '<div class="chart2-xaxis"><div class="xaxis-spacer"></div>' +
+            '<div class="chart2-xlabels">' + xLabels + "</div></div>" +
+            legend +
+            "</div>";
+        }
+
+        // round a value up to a "nice" axis maximum (1/2/2.5/5/10 × 10^n)
+        function niceMax(v) {
+          if (v <= 0) return 1;
+          const pow = Math.pow(10, Math.floor(Math.log10(v)));
+          const n = v / pow;
+          let nice;
+          if (n <= 1) nice = 1;
+          else if (n <= 2) nice = 2;
+          else if (n <= 2.5) nice = 2.5;
+          else if (n <= 5) nice = 5;
+          else nice = 10;
+          return nice * pow;
+        }
+
+        yearSelect.addEventListener("change", render);
+        metricSelect.addEventListener("change", render);
+
+        EC.applyPrefs();
+        document.title = EC.t("title.stats");
+        populateYears(new Date().getFullYear());
+        render();
+      })();
+    </script>
+  </body>
+</html>

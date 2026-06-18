@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Electricity Cost & Generation Calculator — Settings</title>
+    <script>
+      try {
+        var s = JSON.parse(localStorage.getItem("ec.settings.v1"));
+        if (s && s.theme === "light")
+          document.documentElement.setAttribute("data-theme", "light");
+        if (s && s.language) document.documentElement.setAttribute("lang", s.language);
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <nav id="nav"></nav>
+
+    <main>
+      <div class="page-head">
+        <h1 data-i18n="settings.h1">Settings</h1>
+        <p data-i18n="settings.lead">Define one or more price periods.</p>
+        <div class="autosave-hint">
+          <span class="dot-live"></span>
+          <span data-i18n="settings.autosave">All changes are saved automatically.</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="settings.solarInput">Data entry</h2>
+        <label class="switch-row">
+          <span class="switch">
+            <input type="checkbox" id="solarModeSwitch" />
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </span>
+          <span class="switch-label" data-i18n="settings.solarModeLabel">Enter data per month</span>
+        </label>
+        <p class="muted" style="margin-top:12px; font-size:13px" data-i18n="settings.solarModeHint">
+          On: enter consumption and solar per month. Off: one yearly value per year.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="settings.currency">Currency</h2>
+        <div style="max-width:200px">
+          <label for="currency" data-i18n="settings.currencySymbol">Currency symbol</label>
+          <input type="text" id="currency" maxlength="4" placeholder="€" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="settings.pricePeriods">Price periods</h2>
+        <p class="muted" style="margin-top:0" data-i18n="settings.pricePeriodsDesc">
+          Effective price for a month = energy price + infrastructure fee.
+        </p>
+
+        <div style="overflow-x:auto">
+          <table class="price-table">
+            <thead>
+              <tr>
+                <th data-i18n="settings.validFrom">Valid from</th>
+                <th data-i18n="settings.validTo">Valid to</th>
+                <th data-i18n="settings.energyPriceKwh">Energy price /kWh</th>
+                <th data-i18n="settings.infraKwh">Infrastructure /kWh</th>
+                <th data-i18n="settings.effectiveKwh">Effective /kWh</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="periodBody"></tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:16px">
+          <button class="btn ghost" id="addBtn" data-i18n="settings.addPeriod">+ Add price period</button>
+        </div>
+
+        <div id="validation" style="margin-top:18px"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="settings.feedPeriods">Feed-in price periods (selling)</h2>
+        <p class="muted" style="margin-top:0" data-i18n="settings.feedPeriodsDesc">
+          Price you receive per kWh fed into the grid, by validity range.
+        </p>
+
+        <div style="overflow-x:auto">
+          <table class="price-table">
+            <thead>
+              <tr>
+                <th data-i18n="settings.validFrom">Valid from</th>
+                <th data-i18n="settings.validTo">Valid to</th>
+                <th data-i18n="settings.feedPrice">Feed-in price /kWh</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="feedBody"></tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:16px">
+          <button class="btn ghost" id="addFeedBtn" data-i18n="settings.addPeriod">+ Add price period</button>
+        </div>
+
+        <div id="feedValidation" style="margin-top:18px"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="settings.investment">PV &amp; battery investment</h2>
+        <p class="muted" style="margin-top:0" data-i18n="settings.investmentDesc">
+          One-off costs and purchase year, used for the amortization statistic.
+        </p>
+        <div class="grid-2">
+          <div>
+            <label for="pvCost" data-i18n="settings.pvCost">PV cost</label>
+            <input type="number" id="pvCost" min="0" step="any" inputmode="decimal" placeholder="0.00" />
+          </div>
+          <div>
+            <label for="batteryCost" data-i18n="settings.batteryCost">Battery cost</label>
+            <input type="number" id="batteryCost" min="0" step="any" inputmode="decimal" placeholder="0.00" />
+          </div>
+        </div>
+        <div style="margin-top:16px; max-width:200px">
+          <label for="purchaseYear" data-i18n="settings.purchaseYear">Year of purchase</label>
+          <input type="number" id="purchaseYear" min="2000" max="2100" step="1" placeholder="2024" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="settings.appearance">Appearance &amp; language</h2>
+        <div class="grid-2">
+          <div>
+            <label for="themeSelect" data-i18n="settings.theme">Theme</label>
+            <select id="themeSelect">
+              <option value="dark" data-i18n="settings.themeDark">Dark</option>
+              <option value="light" data-i18n="settings.themeLight">Light</option>
+            </select>
+          </div>
+          <div>
+            <label for="langSelect" data-i18n="settings.language">Language</label>
+            <select id="langSelect">
+              <option value="en" data-i18n="settings.langEn">English</option>
+              <option value="de" data-i18n="settings.langDe">German</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="settings.data">Data</h2>
+        <p class="muted" style="margin-top:0" data-i18n="settings.dataDesc">
+          Your readings and prices are stored locally in this browser.
+        </p>
+        <div style="display:flex; gap:12px; flex-wrap:wrap">
+          <button class="btn ghost" id="exportBtn" data-i18n="settings.export">Export data (JSON)</button>
+          <button class="btn ghost" id="importBtn" data-i18n="settings.import">Import data</button>
+          <input type="file" id="importFile" accept="application/json" hidden />
+          <button class="btn ghost" id="clearBtn" data-i18n="settings.clear">Clear all data</button>
+        </div>
+      </div>
+    </main>
+
+    <div id="toast" class="toast"></div>
+
+    <script src="app.js"></script>
+    <script>
+      (function () {
+        const t = EC.t;
+        EC.renderNav("settings");
+
+        const periodBody = document.getElementById("periodBody");
+        const validation = document.getElementById("validation");
+        const feedBody = document.getElementById("feedBody");
+        const feedValidation = document.getElementById("feedValidation");
+        const currency = document.getElementById("currency");
+        const pvCost = document.getElementById("pvCost");
+        const batteryCost = document.getElementById("batteryCost");
+        const purchaseYear = document.getElementById("purchaseYear");
+        const solarModeSwitch = document.getElementById("solarModeSwitch");
+        const themeSelect = document.getElementById("themeSelect");
+        const langSelect = document.getElementById("langSelect");
+        const toast = document.getElementById("toast");
+
+        // in-memory working copy of the price periods (auto-saved on every edit)
+        let periods = [];
+        // feed-in (selling) price periods — auto-saved on every edit
+        let feedPeriods = [];
+
+        let toastTimer = null;
+        function showToast(msg) {
+          toast.textContent = msg;
+          toast.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => toast.classList.remove("show"), 1600);
+        }
+
+        // debounced "Saved ✓" confirmation shared by every auto-saving field
+        let savedTimer = null;
+        function flagSaved() {
+          clearTimeout(savedTimer);
+          savedTimer = setTimeout(() => showToast(t("toast.saved")), 500);
+        }
+
+        function currentSettings() {
+          return {
+            currency: (currency.value || "€").trim() || "€",
+            pricePeriods: periods,
+          };
+        }
+
+        /* ---- single-field month picker (custom popover, works everywhere) --- */
+        function monthLabel(ym) {
+          if (!ym) return null;
+          const [y, m] = ym.split("-");
+          const name = EC.monthShort(Number(m) - 1);
+          if (!name || !/^\d{4}$/.test(y)) return null;
+          return name + " " + y;
+        }
+
+        // the clickable field shown in a table cell
+        function dpTriggerHTML(field, ym) {
+          const label = monthLabel(ym);
+          return (
+            `<button type="button" class="dp-trigger${label ? "" : " placeholder"}" ` +
+            `data-field="${field}" data-value="${EC.escapeHtml(ym || "")}">` +
+            EC.escapeHtml(label || t("settings.pickMonth")) +
+            "</button>"
+          );
+        }
+
+        let dpPop = null; // the shared popover element
+        let dpCtx = null; // { trigger, period, field, persist, validate }
+        let dpViewYear = null;
+
+        function ensurePop() {
+          if (dpPop) return dpPop;
+          dpPop = document.createElement("div");
+          dpPop.className = "dp-pop";
+          dpPop.style.display = "none";
+          document.body.appendChild(dpPop);
+          document.addEventListener("click", (e) => {
+            if (!dpPop || dpPop.style.display === "none") return;
+            if (e.target.closest(".dp-pop")) return;
+            if (dpCtx && e.target.closest(".dp-trigger") === dpCtx.trigger) return;
+            closePop();
+          });
+          document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape") closePop();
+          });
+          window.addEventListener("resize", closePop);
+          return dpPop;
+        }
+
+        function closePop() {
+          if (dpPop) dpPop.style.display = "none";
+          if (dpCtx) dpCtx.trigger.classList.remove("open");
+          dpCtx = null;
+        }
+
+        function openPicker(trigger) {
+          closePop();
+          const tr = trigger.closest("tr");
+          const inFeed = !!trigger.closest("#feedBody");
+          const arr = inFeed ? feedPeriods : periods;
+          const period = arr.find((p) => p.id === tr.dataset.id);
+          if (!period) return;
+          const field = trigger.dataset.field;
+          dpCtx = {
+            trigger,
+            period,
+            field,
+            persist: inFeed ? persistFeed : persistPrices,
+            validate: inFeed ? renderFeedValidation : renderValidation,
+          };
+          const cur = period[field];
+          dpViewYear = cur ? Number(cur.split("-")[0]) : new Date().getFullYear();
+          ensurePop();
+          dpPop.style.display = "block";
+          renderPop();
+
+          // position below the trigger, flipping above if there's no room
+          const r = trigger.getBoundingClientRect();
+          const ph = dpPop.offsetHeight;
+          let top = r.bottom + window.scrollY + 6;
+          if (r.bottom + ph + 8 > window.innerHeight) {
+            top = r.top + window.scrollY - ph - 6;
+          }
+          let left = r.left + window.scrollX;
+          const maxLeft = window.scrollX + document.documentElement.clientWidth - dpPop.offsetWidth - 8;
+          left = Math.max(window.scrollX + 8, Math.min(left, maxLeft));
+          dpPop.style.top = top + "px";
+          dpPop.style.left = left + "px";
+          trigger.classList.add("open");
+        }
+
+        function renderPop() {
+          const cur = dpCtx.period[dpCtx.field];
+          const selY = cur ? cur.split("-")[0] : null;
+          const selM = cur ? cur.split("-")[1] : null;
+          let grid = "";
+          for (let i = 0; i < 12; i++) {
+            const mm = String(i + 1).padStart(2, "0");
+            const isSel = selY === String(dpViewYear) && selM === mm;
+            grid += `<button type="button" class="dp-month${isSel ? " selected" : ""}" data-mm="${mm}">${EC.monthShort(i)}</button>`;
+          }
+          dpPop.innerHTML =
+            '<div class="dp-head">' +
+            '<button type="button" class="dp-nav" data-nav="-1" aria-label="prev">‹</button>' +
+            '<span class="dp-year">' + dpViewYear + "</span>" +
+            '<button type="button" class="dp-nav" data-nav="1" aria-label="next">›</button>' +
+            "</div>" +
+            '<div class="dp-grid">' + grid + "</div>" +
+            '<button type="button" class="dp-clear">' + t("settings.clearDate") + "</button>";
+
+          dpPop.querySelectorAll(".dp-nav").forEach((b) =>
+            b.addEventListener("click", (e) => {
+              e.stopPropagation();
+              dpViewYear += Number(b.dataset.nav);
+              renderPop();
+            })
+          );
+          dpPop.querySelectorAll(".dp-month").forEach((b) =>
+            b.addEventListener("click", (e) => {
+              e.stopPropagation();
+              commitDate(dpViewYear + "-" + b.dataset.mm);
+            })
+          );
+          dpPop.querySelector(".dp-clear").addEventListener("click", (e) => {
+            e.stopPropagation();
+            commitDate("");
+          });
+        }
+
+        function commitDate(ym) {
+          dpCtx.period[dpCtx.field] = ym;
+          const label = monthLabel(ym);
+          dpCtx.trigger.dataset.value = ym;
+          dpCtx.trigger.textContent = label || t("settings.pickMonth");
+          dpCtx.trigger.classList.toggle("placeholder", !label);
+          dpCtx.persist();
+          dpCtx.validate();
+          closePop();
+        }
+
+        // persist the price periods (cleaned) and confirm
+        function persistPrices() {
+          EC.saveSettings({
+            pricePeriods: periods.map((p) => ({
+              id: p.id,
+              startMonth: p.startMonth,
+              endMonth: p.endMonth,
+              energyPrice: Number(p.energyPrice) || 0,
+              infraFee: Number(p.infraFee) || 0,
+            })),
+          });
+          flagSaved();
+        }
+
+        /* ---- render the editable period rows ---- */
+        function renderRows() {
+          closePop();
+          if (periods.length === 0) {
+            periodBody.innerHTML =
+              '<tr><td colspan="6" class="muted" style="padding:18px">' +
+              t("settings.noPeriods") +
+              "</td></tr>";
+          } else {
+            periodBody.innerHTML = periods
+              .map((p) => {
+                const eff = EC.formatNumber(EC.periodPrice(p));
+                return `
+                  <tr data-id="${EC.escapeHtml(p.id)}">
+                    <td>${dpTriggerHTML("startMonth", p.startMonth)}</td>
+                    <td>${dpTriggerHTML("endMonth", p.endMonth)}</td>
+                    <td><input type="number" min="0" step="any" inputmode="decimal" data-field="energyPrice" value="${p.energyPrice ?? ""}" placeholder="0.00" /></td>
+                    <td><input type="number" min="0" step="any" inputmode="decimal" data-field="infraFee" value="${p.infraFee ?? ""}" placeholder="0.00" /></td>
+                    <td class="eff-cell">${eff}</td>
+                    <td><button class="row-del" data-del="${EC.escapeHtml(p.id)}" title="${t("settings.removeTitle")}">✕</button></td>
+                  </tr>`;
+              })
+              .join("");
+          }
+          wireRows();
+          renderValidation();
+        }
+
+        function wireRows() {
+          periodBody.querySelectorAll("input").forEach((input) => {
+            input.addEventListener("input", onFieldInput);
+          });
+          periodBody.querySelectorAll(".dp-trigger").forEach((b) => {
+            b.addEventListener("click", (e) => {
+              e.stopPropagation();
+              openPicker(b);
+            });
+          });
+          periodBody.querySelectorAll("[data-del]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              periods = periods.filter((p) => p.id !== btn.dataset.del);
+              persistPrices();
+              renderRows();
+            });
+          });
+        }
+
+        function onFieldInput(e) {
+          const tr = e.target.closest("tr");
+          const id = tr.dataset.id;
+          const field = e.target.dataset.field;
+          const p = periods.find((x) => x.id === id);
+          if (!p) return;
+          if (field === "energyPrice" || field === "infraFee") {
+            p[field] = e.target.value === "" ? 0 : parseFloat(e.target.value);
+            tr.querySelector(".eff-cell").textContent = EC.formatNumber(EC.periodPrice(p));
+          } else {
+            p[field] = e.target.value;
+          }
+          persistPrices();
+          renderValidation();
+        }
+
+        /* ---- validation panel ---- */
+        function markRowStates(result) {
+          const badIds = new Set();
+          result.invalid.forEach((p) => badIds.add(p.id));
+          result.overlaps.forEach((pair) => {
+            badIds.add(pair[0].id);
+            badIds.add(pair[1].id);
+          });
+          periodBody.querySelectorAll("tr[data-id]").forEach((tr) => {
+            tr.classList.toggle("row-bad", badIds.has(tr.dataset.id));
+          });
+        }
+
+        function compressKeys(keys) {
+          const sorted = [...keys].sort((a, b) => a - b);
+          const ranges = [];
+          for (const k of sorted) {
+            const last = ranges[ranges.length - 1];
+            if (last && k === last.end + 1) last.end = k;
+            else ranges.push({ start: k, end: k });
+          }
+          return ranges;
+        }
+
+        function rangeLabel(r) {
+          const a = EC.ymToLabel(EC.keyToYM(r.start));
+          const b = EC.ymToLabel(EC.keyToYM(r.end));
+          return a === b ? a : a + " – " + b;
+        }
+
+        function renderValidation() {
+          const r = EC.validatePrices(currentSettings());
+          markRowStates(r);
+          const blocks = [];
+
+          if (r.invalid.length) {
+            blocks.push(
+              alertHTML("error", t("val.invalidTitle"), t("val.invalidBody", { n: r.invalid.length }))
+            );
+          }
+
+          if (r.overlaps.length) {
+            const lines = r.overlaps
+              .map((pair) => {
+                const a = ymLabel(pair[0].startMonth) + "–" + ymLabel(pair[0].endMonth);
+                const b = ymLabel(pair[1].startMonth) + "–" + ymLabel(pair[1].endMonth);
+                return "• " + a + "  " + t("val.overlapJoin") + "  " + b;
+              })
+              .join("<br>");
+            blocks.push(alertHTML("error", t("val.overlapTitle"), t("val.overlapBody") + "<br>" + lines));
+          }
+
+          if (r.uncoveredMonths.length) {
+            const ranges = compressKeys(r.uncoveredMonths.map((d) => d.key))
+              .map(rangeLabel)
+              .join(", ");
+            blocks.push(
+              alertHTML(
+                "warn",
+                t("val.uncoveredTitle"),
+                t("val.uncoveredBody", { ranges: "<strong>" + EC.escapeHtml(ranges) + "</strong>" })
+              )
+            );
+          }
+
+          if (r.unusedPeriods.length) {
+            const lines = r.unusedPeriods
+              .map((p) => "• " + ymLabel(p.startMonth) + "–" + ymLabel(p.endMonth))
+              .join("<br>");
+            blocks.push(alertHTML("warn", t("val.unusedTitle"), t("val.unusedBody") + "<br>" + lines));
+          }
+
+          if (!blocks.length && periods.length) {
+            blocks.push(alertHTML("ok", t("val.okTitle"), t("val.okBody")));
+          }
+
+          validation.innerHTML = blocks.join("");
+        }
+
+        function alertHTML(kind, title, body) {
+          const icon = kind === "error" ? "⛔" : kind === "warn" ? "⚠️" : "✅";
+          return (
+            '<div class="alert ' + kind + '">' +
+            '<div class="alert-title">' + icon + " " + title + "</div>" +
+            '<div class="alert-body">' + body + "</div></div>"
+          );
+        }
+
+        // escaped "MM/YYYY" for a stored period date, safe for innerHTML
+        function ymLabel(ym) {
+          return EC.escapeHtml(EC.ymToLabel(ym));
+        }
+
+        /* ---- feed-in (selling) price editor ---- */
+        function persistFeed() {
+          EC.saveSettings({
+            feedPeriods: feedPeriods.map((p) => ({
+              id: p.id,
+              startMonth: p.startMonth,
+              endMonth: p.endMonth,
+              price: Number(p.price) || 0,
+            })),
+          });
+          flagSaved();
+        }
+
+        function renderFeedRows() {
+          closePop();
+          if (feedPeriods.length === 0) {
+            feedBody.innerHTML =
+              '<tr><td colspan="4" class="muted" style="padding:18px">' +
+              t("settings.noPeriods") +
+              "</td></tr>";
+          } else {
+            feedBody.innerHTML = feedPeriods
+              .map(
+                (p) => `
+                  <tr data-id="${EC.escapeHtml(p.id)}">
+                    <td>${dpTriggerHTML("startMonth", p.startMonth)}</td>
+                    <td>${dpTriggerHTML("endMonth", p.endMonth)}</td>
+                    <td><input type="number" min="0" step="any" inputmode="decimal" data-field="price" value="${p.price ?? ""}" placeholder="0.00" /></td>
+                    <td><button class="row-del" data-del="${EC.escapeHtml(p.id)}" title="${t("settings.removeTitle")}">✕</button></td>
+                  </tr>`
+              )
+              .join("");
+          }
+          feedBody.querySelectorAll("input").forEach((input) => {
+            input.addEventListener("input", onFeedInput);
+          });
+          feedBody.querySelectorAll(".dp-trigger").forEach((b) => {
+            b.addEventListener("click", (e) => {
+              e.stopPropagation();
+              openPicker(b);
+            });
+          });
+          feedBody.querySelectorAll("[data-del]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              feedPeriods = feedPeriods.filter((p) => p.id !== btn.dataset.del);
+              persistFeed();
+              renderFeedRows();
+            });
+          });
+          renderFeedValidation();
+        }
+
+        function onFeedInput(e) {
+          const tr = e.target.closest("tr");
+          const p = feedPeriods.find((x) => x.id === tr.dataset.id);
+          if (!p) return;
+          const field = e.target.dataset.field;
+          if (field === "price") {
+            p.price = e.target.value === "" ? 0 : parseFloat(e.target.value);
+          } else {
+            p[field] = e.target.value;
+          }
+          persistFeed();
+          renderFeedValidation();
+        }
+
+        function renderFeedValidation() {
+          const r = EC.validatePeriodList(feedPeriods);
+          const bad = new Set();
+          r.invalid.forEach((p) => bad.add(p.id));
+          r.overlaps.forEach((pair) => {
+            bad.add(pair[0].id);
+            bad.add(pair[1].id);
+          });
+          feedBody.querySelectorAll("tr[data-id]").forEach((tr) => {
+            tr.classList.toggle("row-bad", bad.has(tr.dataset.id));
+          });
+
+          const blocks = [];
+          if (r.invalid.length) {
+            blocks.push(alertHTML("error", t("val.invalidTitle"), t("val.invalidBody", { n: r.invalid.length })));
+          }
+          if (r.overlaps.length) {
+            const lines = r.overlaps
+              .map(
+                (pair) =>
+                  "• " + ymLabel(pair[0].startMonth) + "–" + ymLabel(pair[0].endMonth) +
+                  "  " + t("val.overlapJoin") + "  " +
+                  ymLabel(pair[1].startMonth) + "–" + ymLabel(pair[1].endMonth)
+              )
+              .join("<br>");
+            blocks.push(alertHTML("error", t("val.overlapTitle"), t("val.overlapBody") + "<br>" + lines));
+          }
+          feedValidation.innerHTML = blocks.join("");
+        }
+
+        document.getElementById("addFeedBtn").addEventListener("click", () => {
+          feedPeriods.push({ id: EC.newId(), startMonth: "", endMonth: "", price: 0 });
+          persistFeed();
+          renderFeedRows();
+        });
+
+        /* ---- actions ---- */
+        document.getElementById("addBtn").addEventListener("click", () => {
+          periods.push({
+            id: EC.newId(),
+            startMonth: "",
+            endMonth: "",
+            energyPrice: 0,
+            infraFee: 0,
+          });
+          persistPrices();
+          renderRows();
+        });
+
+        // every field saves immediately; nothing requires a Save button.
+        currency.addEventListener("input", () => {
+          EC.saveSettings({ currency: (currency.value || "€").trim() || "€" });
+          flagSaved();
+          renderValidation();
+        });
+        pvCost.addEventListener("input", () => {
+          EC.saveSettings({ pvCost: parseFloat(pvCost.value) || 0 });
+          flagSaved();
+        });
+        batteryCost.addEventListener("input", () => {
+          EC.saveSettings({ batteryCost: parseFloat(batteryCost.value) || 0 });
+          flagSaved();
+        });
+        purchaseYear.addEventListener("input", () => {
+          EC.saveSettings({
+            purchaseYear: purchaseYear.value ? parseInt(purchaseYear.value, 10) : null,
+          });
+          flagSaved();
+        });
+        solarModeSwitch.addEventListener("change", () => {
+          EC.saveSettings({ inputMode: solarModeSwitch.checked ? "monthly" : "yearly" });
+          flagSaved();
+        });
+
+        // theme + language apply immediately (they are app preferences)
+        themeSelect.addEventListener("change", () => {
+          EC.saveSettings({ theme: themeSelect.value });
+          EC.applyPrefs();
+        });
+
+        langSelect.addEventListener("change", () => {
+          EC.saveSettings({ language: langSelect.value });
+          EC.applyPrefs(); // re-translates [data-i18n] static text
+          EC.renderNav("settings");
+          document.title = EC.t("title.settings");
+          renderRows(); // re-render dynamic rows + validation in new language
+          renderFeedRows();
+        });
+
+        /* ---- data export / import / clear ---- */
+        document.getElementById("exportBtn").addEventListener("click", () => {
+          const payload = {
+            settings: EC.loadSettings(),
+            entries: EC.loadEntries(),
+            exportedAt: new Date().toISOString(),
+          };
+          const blob = new Blob([JSON.stringify(payload, null, 2)], {
+            type: "application/json",
+          });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          const d = new Date();
+          const p2 = (n) => String(n).padStart(2, "0");
+          const stamp =
+            d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) +
+            "-" + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+          a.download = "energy-data-" + stamp + ".json";
+          a.click();
+          URL.revokeObjectURL(a.href);
+        });
+
+        const importFile = document.getElementById("importFile");
+        document.getElementById("importBtn").addEventListener("click", () =>
+          importFile.click()
+        );
+        importFile.addEventListener("change", (e) => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const data = EC.sanitizeImport(JSON.parse(reader.result));
+              if (data.settings) EC.saveSettings(data.settings);
+              if (data.entries) EC.saveEntries(data.entries);
+              load();
+              showToast(t("toast.imported"));
+            } catch (err) {
+              showToast(t("toast.invalidFile"));
+            }
+          };
+          reader.readAsText(file);
+          importFile.value = "";
+        });
+
+        document.getElementById("clearBtn").addEventListener("click", () => {
+          if (confirm(t("confirm.clear"))) {
+            EC.saveEntries({});
+            EC.saveSettings({
+              currency: "€",
+              pricePeriods: [],
+              feedPeriods: [],
+              pvCost: 0,
+              batteryCost: 0,
+              purchaseYear: null,
+            });
+            load();
+            showToast(t("toast.cleared"));
+          }
+        });
+
+        function load() {
+          const s = EC.loadSettings();
+          currency.value = s.currency || "€";
+          pvCost.value = s.pvCost || "";
+          batteryCost.value = s.batteryCost || "";
+          purchaseYear.value = s.purchaseYear || "";
+          solarModeSwitch.checked = s.inputMode !== "yearly";
+          themeSelect.value = s.theme === "light" ? "light" : "dark";
+          langSelect.value = s.language === "de" ? "de" : "en";
+          // deep copy so edits don't mutate storage until Save
+          periods = (s.pricePeriods || []).map((p) => ({ ...p }));
+          feedPeriods = (s.feedPeriods || []).map((p) => ({ ...p }));
+          renderRows();
+          renderFeedRows();
+        }
+
+        EC.applyPrefs();
+        document.title = EC.t("title.settings");
+        load();
+      })();
+    </script>
+  </body>
+</html>
