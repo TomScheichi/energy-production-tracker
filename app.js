@@ -326,16 +326,30 @@
   // Earliest year you can record consumption for.
   const MIN_YEAR = 2024;
 
-  // Continuous list of selectable years: from MIN_YEAR (or earlier, if data
-  // exists before it) up to the current system year (or later, if data exists
-  // after it). The current year is always included, so the app stays future
-  // proof — when the calendar rolls into a new year it appears automatically.
+  // Continuous list of selectable years: from MIN_YEAR (or earlier) up to the
+  // current system year (or later). The range also grows to cover any year that
+  // has data OR is covered by a price / feed-in period — so a price you set for
+  // a year always makes that year selectable in Input and Statistics. The
+  // current year is always included, keeping the app future proof.
   function availableYears() {
     const entries = loadEntries();
-    const dataYears = Object.keys(entries).map(Number);
+    const settings = loadSettings();
     const now = new Date().getFullYear();
-    const start = Math.min(MIN_YEAR, now, ...dataYears);
-    const end = Math.max(now, ...dataYears);
+    const candidates = [MIN_YEAR, now];
+
+    Object.keys(entries).forEach((y) => {
+      const n = Number(y);
+      if (Number.isFinite(n)) candidates.push(n);
+    });
+
+    (settings.pricePeriods || []).concat(settings.feedPeriods || []).forEach((p) => {
+      [p && p.startMonth, p && p.endMonth].forEach((ym) => {
+        if (/^\d{4}-\d{2}$/.test(ym)) candidates.push(Number(String(ym).slice(0, 4)));
+      });
+    });
+
+    const start = Math.min(...candidates);
+    const end = Math.max(...candidates);
     const years = [];
     for (let y = start; y <= end; y++) years.push(y);
     return years;
