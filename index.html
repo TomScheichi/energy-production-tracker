@@ -19,7 +19,7 @@
 
     <main>
       <div class="page-head">
-        <h1 data-i18n="input.h1">Monthly Consumption</h1>
+        <h1 id="inputHeading" data-i18n="input.h1">Monthly Consumption</h1>
         <p data-i18n="input.lead">
           Enter your energy consumption (kWh) for each month.
         </p>
@@ -211,6 +211,8 @@
           monthlyCard.style.display = monthly ? "" : "none";
           yearlyCard.style.display = monthly ? "none" : "";
           if (tip) tip.style.display = monthly ? "" : "none";
+          const heading = document.getElementById("inputHeading");
+          if (heading) heading.textContent = EC.t(monthly ? "input.h1" : "input.h1Yearly");
         }
 
         function moneyCell(v) {

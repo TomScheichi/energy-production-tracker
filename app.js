@@ -1011,6 +1011,7 @@
       "title.settings": "Electricity Cost & Generation Calculator — Settings",
 
       "input.h1": "Monthly Consumption",
+      "input.h1Yearly": "Annual consumption",
       "input.lead":
         "Enter your energy consumption (kWh) for each month. Costs update instantly and can be edited any time during the month.",
       "input.yearH2": "Yearly values",
@@ -1256,6 +1257,7 @@
       "title.settings": "Stromkosten und Erzeugungsrechner — Einstellungen",
 
       "input.h1": "Monatsverbrauch",
+      "input.h1Yearly": "Jahresverbrauch",
       "input.lead":
         "Erfasse deinen Energieverbrauch (kWh) für jeden Monat. Die Kosten werden sofort berechnet und können jederzeit im Monat angepasst werden.",
       "input.yearH2": "Jahreswerte",
