@@ -375,26 +375,33 @@
           }
 
           const homePct = ev.homeRatio != null ? ev.homeRatio * 100 : 0;
+          const gridPct = ev.gridHomeRatio != null ? ev.gridHomeRatio * 100 : 0;
           const outPct = ev.outsideRatio != null ? ev.outsideRatio * 100 : 0;
           const outSub =
             ev.outsideRatio != null ? EC.t("ev.outsideShare", { pct: pct(ev.outsideRatio) }) : "";
           const homeSub =
             ev.homeRatio != null ? EC.t("ev.homeShare", { pct: pct(ev.homeRatio) }) : "";
+          const gridSub =
+            ev.gridHomeRatio != null ? EC.t("ev.gridHomeShare", { pct: pct(ev.gridHomeRatio) }) : "";
 
           evContent.innerHTML =
-            '<div class="stat-grid cols-3">' +
+            '<div class="stat-grid">' +
             stat(EC.t("ev.distance"), EC.formatNumber(ev.km) + " km", EC.formatKwh(ev.energy), "accent") +
-            stat(EC.t("ev.costOutside"), EC.formatMoney(ev.costOutside), outSub, "orange") +
             stat(EC.t("ev.savedHome"), EC.formatMoney(ev.savedHome), homeSub, "green") +
+            stat(EC.t("ev.costHomeGrid"), EC.formatMoney(ev.costHomeGrid), gridSub, "accent") +
+            stat(EC.t("ev.costOutside"), EC.formatMoney(ev.costOutside), outSub, "orange") +
             "</div>" +
             '<div class="split-bar">' +
             '<div class="split self" style="width:' + homePct + '%">' +
               (homePct >= 12 ? EC.t("ev.splitHome") + " " + pct(ev.homeRatio) : "") + "</div>" +
+            '<div class="split grid" style="width:' + gridPct + '%">' +
+              (gridPct >= 12 ? EC.t("ev.splitGridHome") + " " + pct(ev.gridHomeRatio) : "") + "</div>" +
             '<div class="split netz" style="width:' + outPct + '%">' +
               (outPct >= 12 ? EC.t("ev.splitOutside") + " " + pct(ev.outsideRatio) : "") + "</div>" +
             "</div>" +
             '<div class="split-legend">' +
             '<span><i class="dot self"></i>' + EC.t("ev.splitHome") + "</span>" +
+            '<span><i class="dot grid"></i>' + EC.t("ev.splitGridHome") + "</span>" +
             '<span><i class="dot netz"></i>' + EC.t("ev.splitOutside") + "</span>" +
             "</div>" +
             '<p class="muted" style="font-size:12px;margin:14px 0 0">' +

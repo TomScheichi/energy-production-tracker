@@ -18,11 +18,14 @@
     pricePeriods: [],
     feedPeriods: [], // selling price (feed-in tariff) periods: { id, startMonth, endMonth, price }
     // electric-car charging intervals:
-    //   { id, startMonth, endMonth, km, consumption, pricePerKwh, solarPct }
+    //   { id, startMonth, endMonth, km, consumption, pricePerKwh, solarPct, gridPct }
     //   km          -> kilometers driven during the interval
     //   consumption -> average EV consumption in kWh per 100 km
-    //   pricePerKwh -> charging price per kWh
+    //   pricePerKwh -> charging price per kWh (charging away from home)
     //   solarPct    -> share (0-100) of charging covered by own solar energy
+    //   gridPct     -> share (0-100) charged at home from the grid (priced at the
+    //                  home electricity price). solarPct + gridPct is the home
+    //                  share; the rest is charged away.
     carPeriods: [],
     // when true, EV home-charging savings count toward the PV/battery amortization
     evInAmortization: false,
@@ -199,6 +202,7 @@
         consumption: sanitizeNumber(p.consumption),
         pricePerKwh: sanitizeNumber(p.pricePerKwh),
         solarPct: Math.min(100, sanitizeNumber(p.solarPct)),
+        gridPct: Math.min(100, sanitizeNumber(p.gridPct)),
       };
     });
   }
@@ -569,6 +573,22 @@
     return count ? sum / count : null;
   }
 
+  // Average consumption (grid) price across an inclusive month-key range.
+  // Used to price electric-car charging done at home from the grid.
+  function avgGridPriceForKeyRange(startKey, endKey, settings) {
+    const s = settings || loadSettings();
+    let sum = 0;
+    let count = 0;
+    for (let key = startKey; key <= endKey; key++) {
+      const p = periodForMonth(Math.floor(key / 12), key % 12, s);
+      if (p) {
+        sum += periodPrice(p);
+        count++;
+      }
+    }
+    return count ? sum / count : null;
+  }
+
   /* ---- calculation -------------------------------------------------------- */
 
   // Returns rich stats for a given year.
@@ -886,19 +906,24 @@
   //   year = a calendar year to restrict to, or null / "all" for every interval.
   // Each interval stores a total km over its month span; when a year is given we
   // allocate that km proportionally to the months of the interval that fall in
-  // the year. Energy = km/100 × consumption (kWh/100km). solarPct splits the
-  // energy into home charging (own solar → saved) vs. charging away (paid).
+  // the year. Energy = km/100 × consumption (kWh/100km). The energy of each
+  // interval is split three ways: solarPct → home solar (saved), gridPct → home
+  // grid (paid at the home electricity price), the rest → charged away (paid at
+  // the charging price).
   function evStats(year) {
-    const periods = loadSettings().carPeriods || [];
+    const settings = loadSettings();
+    const periods = settings.carPeriods || [];
     const restrict = year != null && year !== "all";
     const yStart = restrict ? Number(year) * 12 : null;
     const yEnd = restrict ? Number(year) * 12 + 11 : null;
 
     let km = 0;
     let energy = 0;
-    let homeEnergy = 0;
+    let homeEnergy = 0; // solar charged at home
+    let gridHomeEnergy = 0; // grid charged at home
     let outsideEnergy = 0;
     let costOutside = 0; // money paid for charging away from home
+    let costHomeGrid = 0; // money paid for charging at home from the grid
     let savedHome = 0; // money saved by charging at home with own solar
 
     periods.forEach((p) => {
@@ -915,14 +940,27 @@
       const kmPart = (Number(p.km) || 0) * fraction;
       const energyPart = (kmPart / 100) * (Number(p.consumption) || 0);
       const solar = Math.min(100, Math.max(0, Number(p.solarPct) || 0)) / 100;
+      // grid-at-home share can't exceed what's left after the solar share
+      const grid = Math.min(
+        Math.max(0, 1 - solar),
+        Math.min(100, Math.max(0, Number(p.gridPct) || 0)) / 100
+      );
       const price = Number(p.pricePerKwh) || 0;
+      // grid charging is priced at the home electricity price over the months
+      // of this interval that fall inside the requested window
+      const a = restrict ? Math.max(s, yStart) : s;
+      const b = restrict ? Math.min(e, yEnd) : e;
+      const gridPrice = avgGridPriceForKeyRange(a, b, settings) || 0;
       const home = energyPart * solar;
-      const outside = energyPart * (1 - solar);
+      const gridHome = energyPart * grid;
+      const outside = energyPart * Math.max(0, 1 - solar - grid);
       km += kmPart;
       energy += energyPart;
       homeEnergy += home;
+      gridHomeEnergy += gridHome;
       outsideEnergy += outside;
       costOutside += outside * price;
+      costHomeGrid += gridHome * gridPrice;
       savedHome += home * price;
     });
 
@@ -931,11 +969,14 @@
       km,
       energy,
       homeEnergy,
+      gridHomeEnergy,
       outsideEnergy,
       costOutside,
+      costHomeGrid,
       savedHome,
       outsideRatio: energy > 0 ? outsideEnergy / energy : null,
       homeRatio: energy > 0 ? homeEnergy / energy : null,
+      gridHomeRatio: energy > 0 ? gridHomeEnergy / energy : null,
     };
   }
 
@@ -1077,13 +1118,16 @@
       "ev.h2": "Electric car",
       "ev.distance": "Distance driven",
       "ev.costOutside": "Charging cost (away)",
+      "ev.costHomeGrid": "Charging cost (home grid)",
       "ev.savedHome": "Saved by home charging",
       "ev.outsideShare": "{pct} of energy charged away",
-      "ev.homeShare": "{pct} of energy charged at home",
-      "ev.splitHome": "Home",
+      "ev.homeShare": "{pct} of energy charged at home (solar)",
+      "ev.gridHomeShare": "{pct} of energy charged at home (grid)",
+      "ev.splitHome": "Home solar",
+      "ev.splitGridHome": "Home grid",
       "ev.splitOutside": "Away",
       "ev.note":
-        "Energy = distance × consumption (kWh/100 km). The own-solar share of each interval is charged at home (a saving); the rest is charged away and paid at the charging price.",
+        "Energy = distance × consumption (kWh/100 km). The own-solar share of each interval is charged at home (a saving); the home-grid share is charged at home from the grid and paid at your home electricity price; the rest is charged away and paid at the charging price.",
       "ev.emptyYear": "No electric-car data for {year}.",
 
       "amort.h2": "PV system & home battery amortization",
@@ -1118,13 +1162,15 @@
       "settings.feedPrice": "Feed-in price /kWh",
       "settings.carParams": "Electric car parameters",
       "settings.carParamsDesc":
-        "Charging intervals for your electric car. Each has a validity range (from / to), the kilometers driven, the charging price per kWh and the share covered by your own solar energy.",
+        "Charging intervals for your electric car. Each has a validity range (from / to), the kilometers driven, the charging price per kWh, the share covered by your own solar energy and the share charged at home from the grid.",
       "settings.carKm": "Kilometers driven",
       "settings.carConsumption": "Consumption (kWh/100km)",
       "settings.carPricePerKwh": "Charging price ({cur}/kWh)",
       "settings.carPriceHint":
         "Enter the charging price as {cur} per kWh — a number like 0.30 (= 0.30 {cur}/kWh).",
       "settings.carSolarPct": "Own solar used %",
+      "settings.carGridPct": "Home grid share %",
+      "settings.carExtGridPct": "External grid %",
       "settings.addCarInterval": "+ Add interval",
       "settings.noCarPeriods":
         "No charging intervals yet. Add one to track your electric car.",
@@ -1175,6 +1221,9 @@
       "val.overlapBody":
         "Two periods cover the same month, so the price would be ambiguous:",
       "val.overlapJoin": "overlaps",
+      "val.pctOverTitle": "Charging split over 100%",
+      "val.pctOverBody":
+        "{n} interval(s) have own-solar % + home-grid % above 100%. Lower them so the shares add up to at most 100%.",
       "val.uncoveredTitle": "Consumption without a price",
       "val.uncoveredBody":
         "These months have consumption but no price period covers them — their cost is not counted: {ranges}",
@@ -1317,13 +1366,16 @@
       "ev.h2": "Elektroauto",
       "ev.distance": "Gefahrene Strecke",
       "ev.costOutside": "Ladekosten (auswärts)",
+      "ev.costHomeGrid": "Ladekosten (Netzstrom zu Hause)",
       "ev.savedHome": "Ersparnis durch Heimladen",
       "ev.outsideShare": "{pct} der Energie auswärts geladen",
-      "ev.homeShare": "{pct} der Energie zu Hause geladen",
-      "ev.splitHome": "Zuhause",
+      "ev.homeShare": "{pct} der Energie zu Hause geladen (Solar)",
+      "ev.gridHomeShare": "{pct} der Energie zu Hause geladen (Netz)",
+      "ev.splitHome": "Zuhause Solar",
+      "ev.splitGridHome": "Zuhause Netz",
       "ev.splitOutside": "Auswärts",
       "ev.note":
-        "Energie = Strecke × Verbrauch (kWh/100 km). Der Eigen-Solar-Anteil jedes Intervalls wird zu Hause geladen (Ersparnis); der Rest wird auswärts zum Ladepreis bezahlt.",
+        "Energie = Strecke × Verbrauch (kWh/100 km). Der Eigen-Solar-Anteil jedes Intervalls wird zu Hause geladen (Ersparnis); der Netzstrom-Anteil wird zu Hause aus dem Netz geladen und zum heimischen Strompreis bezahlt; der Rest wird auswärts zum Ladepreis bezahlt.",
       "ev.emptyYear": "Keine Elektroauto-Daten für {year}.",
 
       "amort.h2": "Amortisierungsrechnung PV-Anlage und Hausakku",
@@ -1358,13 +1410,15 @@
       "settings.feedPrice": "Einspeisetarif /kWh",
       "settings.carParams": "Parameter Elektroauto",
       "settings.carParamsDesc":
-        "Ladeintervalle für dein Elektroauto. Jedes hat einen Gültigkeitsbereich (von / bis), die gefahrenen Kilometer, den Ladepreis pro kWh und den Anteil, der durch eigenen Solarstrom gedeckt wird.",
+        "Ladeintervalle für dein Elektroauto. Jedes hat einen Gültigkeitsbereich (von / bis), die gefahrenen Kilometer, den Ladepreis pro kWh, den Anteil, der durch eigenen Solarstrom gedeckt wird, und den Anteil Netzstrom zu Hause.",
       "settings.carKm": "Gefahrene Kilometer",
       "settings.carConsumption": "Verbrauch (kWh/100km)",
       "settings.carPricePerKwh": "Ladepreis ({cur}/kWh)",
       "settings.carPriceHint":
         "Gib den Ladepreis als {cur} pro kWh ein — eine Zahl wie 0,30 (= 0,30 {cur}/kWh).",
       "settings.carSolarPct": "Anteil eigener Solarstrom %",
+      "settings.carGridPct": "Anteil Netzstrom zu Hause %",
+      "settings.carExtGridPct": "Anteil externes Netz %",
       "settings.addCarInterval": "+ Intervall hinzufügen",
       "settings.noCarPeriods":
         "Noch keine Ladeintervalle. Füge eines hinzu, um dein Elektroauto zu erfassen.",
@@ -1415,6 +1469,9 @@
       "val.overlapBody":
         "Zwei Zeiträume decken denselben Monat ab, der Preis wäre mehrdeutig:",
       "val.overlapJoin": "überschneidet sich mit",
+      "val.pctOverTitle": "Ladeverteilung über 100%",
+      "val.pctOverBody":
+        "{n} Intervall(e) haben Eigen-Solar-% + Netzstrom-zu-Hause-% über 100%. Bitte reduzieren, sodass die Anteile zusammen höchstens 100% ergeben.",
       "val.uncoveredTitle": "Verbrauch ohne Preis",
       "val.uncoveredBody":
         "Diese Monate haben Verbrauch, aber kein Preiszeitraum deckt sie ab — ihre Kosten werden nicht gezählt: {ranges}",

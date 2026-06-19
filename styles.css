@@ -1068,7 +1068,7 @@ select {
   min-width: 110px;
 }
 
-/* EV charging table: 7 columns, so use tighter cells and number inputs that
+/* EV charging table: 9 columns, so use tighter cells and number inputs that
    fill their column. Lets the whole table fit inside the card frame instead
    of overflowing like a wide price table. */
 .car-table {
@@ -1089,19 +1089,29 @@ select {
   text-align: right;
 }
 
+/* computed (read-only) external-grid share = 100% − solar% − home-grid% */
+.car-ext {
+  text-align: right;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .car-table .dp-trigger {
   min-width: 0;
   padding: 10px 8px;
 }
 
-/* column widths: two date fields wider, four numbers even, delete narrow */
+/* column widths: two date fields wider, six numbers even, delete narrow */
 .car-table th:nth-child(1),
-.car-table th:nth-child(2) { width: 17%; }
+.car-table th:nth-child(2) { width: 13%; }
 .car-table th:nth-child(3),
 .car-table th:nth-child(4),
 .car-table th:nth-child(5),
-.car-table th:nth-child(6) { width: 15%; }
-.car-table th:nth-child(7) { width: 4%; }
+.car-table th:nth-child(6),
+.car-table th:nth-child(7),
+.car-table th:nth-child(8) { width: 11.5%; }
+.car-table th:nth-child(9) { width: 4%; }
 
 /* single-field month picker */
 .dp-trigger,

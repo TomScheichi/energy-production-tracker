@@ -122,6 +122,8 @@
                 <th data-i18n="settings.carConsumption">Consumption (kWh/100km)</th>
                 <th id="carPriceHeader">Charging price</th>
                 <th data-i18n="settings.carSolarPct">Own solar used %</th>
+                <th data-i18n="settings.carGridPct">Home grid share %</th>
+                <th data-i18n="settings.carExtGridPct">External grid %</th>
                 <th></th>
               </tr>
             </thead>
@@ -683,6 +685,7 @@
               consumption: Number(p.consumption) || 0,
               pricePerKwh: Number(p.pricePerKwh) || 0,
               solarPct: Number(p.solarPct) || 0,
+              gridPct: Number(p.gridPct) || 0,
             })),
           });
           flagSaved();
@@ -707,11 +710,18 @@
           }
         }
 
+        // share charged from the external grid (charging away) = the remainder
+        // left after the own-solar and home-grid shares.
+        function carExtPct(p) {
+          const used = (Number(p.solarPct) || 0) + (Number(p.gridPct) || 0);
+          return Math.max(0, Math.round((100 - used) * 100) / 100);
+        }
+
         function renderCarRows() {
           closePop();
           if (carPeriods.length === 0) {
             carBody.innerHTML =
-              '<tr><td colspan="7" class="muted" style="padding:18px">' +
+              '<tr><td colspan="9" class="muted" style="padding:18px">' +
               t("settings.noCarPeriods") +
               "</td></tr>";
           } else {
@@ -725,6 +735,8 @@
                     <td><input type="number" min="0" step="any" inputmode="decimal" data-field="consumption" value="${p.consumption ?? ""}" placeholder="0.0" /></td>
                     <td><input type="number" min="0" step="any" inputmode="decimal" data-field="pricePerKwh" value="${p.pricePerKwh ?? ""}" placeholder="0.00" /></td>
                     <td><input type="number" min="0" max="100" step="any" inputmode="decimal" data-field="solarPct" value="${p.solarPct ?? ""}" placeholder="0" /></td>
+                    <td><input type="number" min="0" max="100" step="any" inputmode="decimal" data-field="gridPct" value="${p.gridPct ?? ""}" placeholder="0" /></td>
+                    <td class="car-ext" data-ext>${carExtPct(p)}%</td>
                     <td><button class="row-del" data-del="${EC.escapeHtml(p.id)}" title="${t("settings.removeTitle")}">✕</button></td>
                   </tr>`
               )
@@ -754,11 +766,26 @@
           const p = carPeriods.find((x) => x.id === tr.dataset.id);
           if (!p) return;
           const field = e.target.dataset.field;
-          if (field === "km" || field === "consumption" || field === "pricePerKwh" || field === "solarPct") {
-            p[field] = e.target.value === "" ? 0 : parseFloat(e.target.value);
+          if (field === "km" || field === "consumption" || field === "pricePerKwh" || field === "solarPct" || field === "gridPct") {
+            let val = e.target.value === "" ? 0 : parseFloat(e.target.value);
+            if (!Number.isFinite(val)) val = 0;
+            if (field === "solarPct" || field === "gridPct") {
+              // solar % + home-grid % can never exceed 100 (the rest is the
+              // external-grid share); cap the field the user is editing.
+              val = Math.max(0, Math.min(100, val));
+              const otherField = field === "solarPct" ? "gridPct" : "solarPct";
+              const other = Number(p[otherField]) || 0;
+              if (val + other > 100) {
+                val = Math.max(0, 100 - other);
+                e.target.value = val;
+              }
+            }
+            p[field] = val;
           } else {
             p[field] = e.target.value;
           }
+          const extCell = tr.querySelector("[data-ext]");
+          if (extCell) extCell.textContent = carExtPct(p) + "%";
           persistCar();
           renderCarValidation();
         }
@@ -771,6 +798,12 @@
             bad.add(pair[0].id);
             bad.add(pair[1].id);
           });
+          // solar % + home-grid % must not exceed 100 (defensive: caught on input,
+          // but imported data could still carry an over-100 split)
+          const overPct = carPeriods.filter(
+            (p) => (Number(p.solarPct) || 0) + (Number(p.gridPct) || 0) > 100
+          );
+          overPct.forEach((p) => bad.add(p.id));
           carBody.querySelectorAll("tr[data-id]").forEach((tr) => {
             tr.classList.toggle("row-bad", bad.has(tr.dataset.id));
           });
@@ -790,6 +823,9 @@
               .join("<br>");
             blocks.push(alertHTML("error", t("val.overlapTitle"), t("val.overlapBody") + "<br>" + lines));
           }
+          if (overPct.length) {
+            blocks.push(alertHTML("error", t("val.pctOverTitle"), t("val.pctOverBody", { n: overPct.length })));
+          }
           carValidation.innerHTML = blocks.join("");
         }
 
@@ -802,6 +838,7 @@
             consumption: 0,
             pricePerKwh: 0,
             solarPct: 0,
+            gridPct: 0,
           });
           persistCar();
           renderCarRows();
